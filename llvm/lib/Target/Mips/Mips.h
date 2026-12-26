@@ -181,6 +181,7 @@ public:
 
 FunctionPass *createMipsMulMulBugFixLegacyPass();
 FunctionPass *createMipsLoopAccumulatorPass();
+FunctionPass *createMipsVFPUMatricesPass();
 FunctionPass *createMipsVFPUFoldPrefixesPass();
 FunctionPass *createMipsVFPUExpandPass();
 
@@ -197,6 +198,7 @@ void initializeMipsMulMulBugFixLegacyPass(PassRegistry &);
 void initializeMipsPostLegalizerCombinerLegacyPass(PassRegistry &);
 void initializeMipsPreLegalizerCombinerLegacyPass(PassRegistry &);
 void initializeMipsLoopAccumulatorPass(PassRegistry &);
+void initializeMipsVFPUMatricesPass(PassRegistry &);
 void initializeMipsVFPUFoldPrefixesPass(PassRegistry &);
 void initializeMipsVFPUExpandPass(PassRegistry &);
 } // namespace llvm

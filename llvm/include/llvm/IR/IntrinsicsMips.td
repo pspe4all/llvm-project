@@ -1873,6 +1873,11 @@ foreach op = ["vi2us", "vi2s"] in {
 foreach op = ["vt4444_q", "vt5551_q", "vt5650_q"] in
   def int_mips_vfpu_#op : VFPUIntrinsic<llvm_v2i32_ty, [llvm_v4i32_ty]>;
 
+// The matrix that has these columns. Only the compiler makes it.
+def int_mips_vfpu_columns
+    : VFPUIntrinsic<llvm_v16f32_ty, [llvm_v4f32_ty, llvm_v4f32_ty,
+                                     llvm_v4f32_ty, llvm_v4f32_ty]>;
+
 def int_mips_vfpu_vrnds_s
     : Intrinsic<[], [llvm_v1f32_ty],
                 [IntrHasSideEffects, IntrInaccessibleMemOnly, IntrWillReturn,

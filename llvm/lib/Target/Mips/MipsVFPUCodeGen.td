@@ -373,6 +373,10 @@ foreach op = ["vi2us", "vi2s"] in {
 }
 foreach op = ["vt4444_q", "vt5551_q", "vt5650_q"] in
   def : VFPUIntr1<op, v2i32, v4i32>;
+def : Pat<(v16f32 (int_mips_vfpu_columns v4f32:$a, v4f32:$b, v4f32:$c,
+                                         v4f32:$d)),
+          (REG_SEQUENCE VFPR_M4, VFPR_Q:$a, vqc0, VFPR_Q:$b, vqc1,
+                                 VFPR_Q:$c, vqc2, VFPR_Q:$d, vqc3)>;
 def : Pat<(v1f32 (int_mips_vfpu_vwbn_s v1f32:$a, timm:$i)),
           (VWBN_S $a, timm:$i)>;
 def : Pat<(int_mips_vfpu_vrnds_s v1f32:$a), (VRNDS_S $a)>;
