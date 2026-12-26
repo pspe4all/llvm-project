@@ -2504,6 +2504,7 @@ let AdditionalPredicates = [NotInMicroMips] in {
   def EXT : MMRel, StdMMR6Rel, ExtBase<"ext", GPR32Opnd, uimm5, uimm5_plus1,
                                        immZExt5, immZExt5Plus1, MipsExt>,
             EXT_FM<0>, ISA_MIPS32R2_ALLEGREX;
+  let hasSideEffects = 0 in
   def INS : MMRel, StdMMR6Rel, InsBase<"ins", GPR32Opnd, uimm5,
                                        uimm5_inssize_plus1, immZExt5,
                                        immZExt5Plus1>,

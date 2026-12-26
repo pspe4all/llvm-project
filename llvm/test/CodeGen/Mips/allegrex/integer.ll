@@ -175,3 +175,92 @@ define i64 @msubu(i64 %s, i32 %a, i32 %b) {
   %r = sub i64 %s, %m
   ret i64 %r
 }
+; The product stays in hi and lo.
+define i64 @madd_mult(i32 %a, i32 %b, i32 %c, i32 %d) {
+; CHECK-LABEL: madd_mult:
+; CHECK:       # %bb.0:
+; CHECK-NEXT:    mult $6, $7
+; CHECK-NEXT:    madd $4, $5
+; CHECK-NEXT:    mflo $2
+; CHECK-NEXT:    jr $ra
+; CHECK-NEXT:    mfhi $3
+  %a1 = sext i32 %a to i64
+  %b1 = sext i32 %b to i64
+  %c1 = sext i32 %c to i64
+  %d1 = sext i32 %d to i64
+  %m = mul i64 %a1, %b1
+  %n = mul i64 %c1, %d1
+  %r = add i64 %m, %n
+  ret i64 %r
+}
+define i64 @msub_mult(i32 %a, i32 %b, i32 %c, i32 %d) {
+; CHECK-LABEL: msub_mult:
+; CHECK:       # %bb.0:
+; CHECK-NEXT:    mult $4, $5
+; CHECK-NEXT:    msub $6, $7
+; CHECK-NEXT:    mflo $2
+; CHECK-NEXT:    jr $ra
+; CHECK-NEXT:    mfhi $3
+  %a1 = sext i32 %a to i64
+  %b1 = sext i32 %b to i64
+  %c1 = sext i32 %c to i64
+  %d1 = sext i32 %d to i64
+  %m = mul i64 %a1, %b1
+  %n = mul i64 %c1, %d1
+  %r = sub i64 %m, %n
+  ret i64 %r
+}
+define i32 @clear_field(i32 %a) {
+; CHECK-LABEL: clear_field:
+; CHECK:       # %bb.0:
+; CHECK-NEXT:    ins $4, $zero, 8, 8
+; CHECK-NEXT:    jr $ra
+; CHECK-NEXT:    move $2, $4
+  %r = and i32 %a, -65281
+  ret i32 %r
+}
+define i32 @clear_low_bits(i32 %a) {
+; CHECK-LABEL: clear_low_bits:
+; CHECK:       # %bb.0:
+; CHECK-NEXT:    addiu $2, $4, 7
+; CHECK-NEXT:    jr $ra
+; CHECK-NEXT:    ins $2, $zero, 0, 3
+  %b = add i32 %a, 7
+  %r = and i32 %b, -8
+  ret i32 %r
+}
+; The source is used again: the mask is loaded in one instruction.
+define i32 @clear_low_bits_and_keep(i32 %a) {
+; CHECK-LABEL: clear_low_bits_and_keep:
+; CHECK:       # %bb.0:
+; CHECK-NEXT:    addiu $1, $4, 7
+; CHECK-NEXT:    addiu $2, $zero, -8
+; CHECK-NEXT:    and $2, $1, $2
+; CHECK-NEXT:    xor $1, $1, $2
+; CHECK-NEXT:    mult $1, $2
+; CHECK-NEXT:    jr $ra
+; CHECK-NEXT:    mflo $2
+  %b = add i32 %a, 7
+  %c = and i32 %b, -8
+  %r = xor i32 %b, %c
+  %s = mul i32 %r, %c
+  ret i32 %s
+}
+define i32 @clear_high_bit(i32 %a) {
+; CHECK-LABEL: clear_high_bit:
+; CHECK:       # %bb.0:
+; CHECK-NEXT:    jr $ra
+; CHECK-NEXT:    ext $2, $4, 0, 31
+  %r = and i32 %a, 2147483647
+  ret i32 %r
+}
+define i32 @clear_two_fields(i32 %a) {
+; CHECK-LABEL: clear_two_fields:
+; CHECK:       # %bb.0:
+; CHECK-NEXT:    lui $1, 65280
+; CHECK-NEXT:    ori $1, $1, 65280
+; CHECK-NEXT:    jr $ra
+; CHECK-NEXT:    and $2, $4, $1
+  %r = and i32 %a, -16711936
+  ret i32 %r
+}

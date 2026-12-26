@@ -15,9 +15,8 @@ define i32 @or_and_shl(i32 %a, i32 %b) {
 ; MIPS64R2:       # %bb.0: # %entry
 ; MIPS64R2-NEXT:    sll $2, $4, 0
 ; MIPS64R2-NEXT:    sll $1, $5, 0
-; MIPS64R2-NEXT:    ins $2, $1, 31, 1
 ; MIPS64R2-NEXT:    jr $ra
-; MIPS64R2-NEXT:    nop
+; MIPS64R2-NEXT:    ins $2, $1, 31, 1
 entry:
   %shl = shl i32 %b, 31
   %and = and i32 %a, 2147483647
@@ -36,9 +35,8 @@ define i32 @or_shl_and(i32 %a, i32 %b) {
 ; MIPS64R2:       # %bb.0: # %entry
 ; MIPS64R2-NEXT:    sll $2, $4, 0
 ; MIPS64R2-NEXT:    sll $1, $5, 0
-; MIPS64R2-NEXT:    ins $2, $1, 31, 1
 ; MIPS64R2-NEXT:    jr $ra
-; MIPS64R2-NEXT:    nop
+; MIPS64R2-NEXT:    ins $2, $1, 31, 1
 entry:
   %shl = shl i32 %b, 31
   %and = and i32 %a, 2147483647
