@@ -66,6 +66,7 @@ extern "C" LLVM_ABI LLVM_EXTERNAL_VISIBILITY void LLVMInitializeMipsTarget() {
   initializeMipsPostLegalizerCombinerLegacyPass(*PR);
   initializeMipsMulMulBugFixLegacyPass(*PR);
   initializeMipsDAGToDAGISelLegacyPass(*PR);
+  initializeMipsLoopAccumulatorPass(*PR);
   initializeMipsVFPUFoldPrefixesPass(*PR);
   initializeMipsVFPUExpandPass(*PR);
 }
@@ -225,6 +226,7 @@ public:
   void addIRPasses() override;
   bool addInstSelector() override;
   void addPreEmitPass() override;
+  void addMachineSSAOptimization() override;
   void addPreRegAlloc() override;
   bool addIRTranslator() override;
   void addPreLegalizeMachineIR() override;
@@ -259,6 +261,11 @@ bool MipsPassConfig::addInstSelector() {
   addPass(createMips16ISelDAGLegacyPass(getMipsTargetMachine(), getOptLevel()));
   addPass(createMipsSEISelDAGLegacyPass(getMipsTargetMachine(), getOptLevel()));
   return false;
+}
+
+void MipsPassConfig::addMachineSSAOptimization() {
+  addPass(createMipsLoopAccumulatorPass());
+  TargetPassConfig::addMachineSSAOptimization();
 }
 
 void MipsPassConfig::addPreRegAlloc() {
