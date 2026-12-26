@@ -264,3 +264,116 @@ define i32 @clear_two_fields(i32 %a) {
   %r = and i32 %a, -16711936
   ret i32 %r
 }
+; A field is put in a number, in both orders.
+define i32 @insert_field(i32 %a, i32 %b) {
+; CHECK-LABEL: insert_field:
+; CHECK:       # %bb.0:
+; CHECK-NEXT:    ins $4, $5, 4, 8
+; CHECK-NEXT:    jr $ra
+; CHECK-NEXT:    move $2, $4
+  %x = and i32 %a, -4081
+  %y = shl i32 %b, 4
+  %z = and i32 %y, 4080
+  %r = or disjoint i32 %z, %x
+  ret i32 %r
+}
+define i32 @insert_low_field(i32 %a, i32 %b) {
+; CHECK-LABEL: insert_low_field:
+; CHECK:       # %bb.0:
+; CHECK-NEXT:    ins $4, $5, 0, 8
+; CHECK-NEXT:    jr $ra
+; CHECK-NEXT:    move $2, $4
+  %x = and i32 %a, -256
+  %z = and i32 %b, 255
+  %r = or disjoint i32 %z, %x
+  ret i32 %r
+}
+define i32 @insert_same_place(i32 %a, i32 %b) {
+; CHECK-LABEL: insert_same_place:
+; CHECK:       # %bb.0:
+; CHECK-NEXT:    srl $1, $5, 16
+; CHECK-NEXT:    ins $4, $1, 16, 8
+; CHECK-NEXT:    jr $ra
+; CHECK-NEXT:    move $2, $4
+  %x = and i32 %a, -16711681
+  %z = and i32 %b, 16711680
+  %r = or disjoint i32 %z, %x
+  ret i32 %r
+}
+define i32 @insert_high_half(i32 %a, i32 %b) {
+; CHECK-LABEL: insert_high_half:
+; CHECK:       # %bb.0:
+; CHECK-NEXT:    srl $1, $4, 16
+; CHECK-NEXT:    ins $5, $1, 0, 16
+; CHECK-NEXT:    jr $ra
+; CHECK-NEXT:    move $2, $5
+  %x = lshr i32 %a, 16
+  %z = and i32 %b, -65536
+  %r = or disjoint i32 %z, %x
+  ret i32 %r
+}
+define i32 @color_8888(i32 %r, i32 %g, i32 %b, i32 %a) {
+; CHECK-LABEL: color_8888:
+; CHECK:       # %bb.0:
+; CHECK-NEXT:    ins $4, $5, 8, 8
+; CHECK-NEXT:    ins $4, $6, 16, 8
+; CHECK-NEXT:    ins $4, $7, 24, 8
+; CHECK-NEXT:    jr $ra
+; CHECK-NEXT:    move $2, $4
+  %r1 = and i32 %r, 255
+  %g1 = shl i32 %g, 8
+  %g2 = and i32 %g1, 65280
+  %b1 = shl i32 %b, 16
+  %b2 = and i32 %b1, 16711680
+  %a1 = shl i32 %a, 24
+  %x = or disjoint i32 %g2, %r1
+  %y = or disjoint i32 %x, %b2
+  %z = or disjoint i32 %y, %a1
+  ret i32 %z
+}
+define i32 @color_565(i32 %c) {
+; CHECK-LABEL: color_565:
+; CHECK:       # %bb.0:
+; CHECK-NEXT:    ext $2, $4, 3, 5
+; CHECK-NEXT:    srl $1, $4, 10
+; CHECK-NEXT:    ins $2, $1, 5, 6
+; CHECK-NEXT:    srl $1, $4, 19
+; CHECK-NEXT:    jr $ra
+; CHECK-NEXT:    ins $2, $1, 11, 5
+  %r1 = lshr i32 %c, 3
+  %r2 = and i32 %r1, 31
+  %g1 = lshr i32 %c, 5
+  %g2 = and i32 %g1, 2016
+  %b1 = lshr i32 %c, 8
+  %b2 = and i32 %b1, 63488
+  %x = or disjoint i32 %g2, %r2
+  %y = or disjoint i32 %x, %b2
+  ret i32 %y
+}
+; The bits are perhaps not 0: or must stay.
+define i32 @insert_over_unknown_bits(i32 %a, i32 %b) {
+; CHECK-LABEL: insert_over_unknown_bits:
+; CHECK:       # %bb.0:
+; CHECK-NEXT:    sll $1, $5, 4
+; CHECK-NEXT:    andi $1, $1, 4080
+; CHECK-NEXT:    jr $ra
+; CHECK-NEXT:    or $2, $1, $4
+  %y = shl i32 %b, 4
+  %z = and i32 %y, 4080
+  %r = or i32 %z, %a
+  ret i32 %r
+}
+define i32 @insert_over_some_bits(i32 %a, i32 %b) {
+; CHECK-LABEL: insert_over_some_bits:
+; CHECK:       # %bb.0:
+; CHECK-NEXT:    ins $4, $zero, 5, 7
+; CHECK-NEXT:    sll $1, $5, 4
+; CHECK-NEXT:    andi $1, $1, 4080
+; CHECK-NEXT:    jr $ra
+; CHECK-NEXT:    or $2, $1, $4
+  %x = and i32 %a, -4065
+  %y = shl i32 %b, 4
+  %z = and i32 %y, 4080
+  %r = or i32 %z, %x
+  ret i32 %r
+}

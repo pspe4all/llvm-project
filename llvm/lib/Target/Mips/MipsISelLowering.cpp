@@ -63,6 +63,7 @@
 #include "llvm/Support/CommandLine.h"
 #include "llvm/Support/Compiler.h"
 #include "llvm/Support/ErrorHandling.h"
+#include "llvm/Support/KnownBits.h"
 #include "llvm/Support/MathExtras.h"
 #include "llvm/Target/TargetMachine.h"
 #include "llvm/Target/TargetOptions.h"
@@ -822,6 +823,138 @@ static SDValue performANDCombine(SDNode *N, SelectionDAG &DAG,
                      DAG.getConstant(SMSize, DL, MVT::i32));
 }
 
+// Remove from V what only clears bits that an insertion writes over.
+static SDValue stripClearedBits(SDValue V, uint32_t Written,
+                                SelectionDAG &DAG) {
+  switch (V.getOpcode()) {
+  case ISD::AND:
+    if (auto *C = dyn_cast<ConstantSDNode>(V.getOperand(1)))
+      if ((uint32_t(C->getZExtValue()) | Written) == ~0u)
+        return V.getOperand(0);
+    return V;
+  case MipsISD::Ext:
+    if (V.getConstantOperandVal(1) == 0 &&
+        (maskTrailingOnes<uint32_t>(V.getConstantOperandVal(2)) | Written) ==
+            ~0u)
+      return V.getOperand(0);
+    return V;
+  case MipsISD::Ins: {
+    if (!V.hasOneUse())
+      return V;
+    uint32_t Field = maskTrailingOnes<uint32_t>(V.getConstantOperandVal(2))
+                     << V.getConstantOperandVal(1);
+    SDValue Base = stripClearedBits(V.getOperand(3), Written | Field, DAG);
+    if (Base == V.getOperand(3))
+      return V;
+    return DAG.getNode(MipsISD::Ins, SDLoc(V), MVT::i32, V.getOperand(0),
+                       V.getOperand(1), V.getOperand(2), Base);
+  }
+  default:
+    return V;
+  }
+}
+
+static SDValue performInsCombine(SDNode *N, SelectionDAG &DAG,
+                                 const MipsSubtarget &Subtarget) {
+  if (!Subtarget.isAllegrex() || N->getValueType(0) != MVT::i32)
+    return SDValue();
+  // The insertions that follow write over their base too.
+  uint32_t Written = 0;
+  for (SDNode *Ins = N;;) {
+    Written |= maskTrailingOnes<uint32_t>(Ins->getConstantOperandVal(2))
+               << Ins->getConstantOperandVal(1);
+    if (!Ins->hasOneUse())
+      break;
+    SDNode *User = *Ins->user_begin();
+    if (User->getOpcode() != MipsISD::Ins || User->getOperand(3).getNode() != Ins)
+      break;
+    Ins = User;
+  }
+  SDValue Base = stripClearedBits(N->getOperand(3), Written, DAG);
+  if (Base == N->getOperand(3))
+    return SDValue();
+  return DAG.getNode(MipsISD::Ins, SDLoc(N), MVT::i32, N->getOperand(0),
+                     N->getOperand(1), N->getOperand(2), Base);
+}
+
+// (or Base, Field) => ins, where Field is a field of bits that may be shifted,
+// and where Base is 0 in the bits of this field. MinSaved is how many operations
+// it must save.
+static SDValue performInsertCombine(SDValue Base, SDValue Field, int MinSaved,
+                                    const SDLoc &DL, SelectionDAG &DAG) {
+  if (!Field.hasOneUse())
+    return SDValue();
+
+  unsigned Pos, Size;
+  SDValue Source;
+  // How far on the left of bit 0 the field is in the source.
+  int Shift;
+  // The operations of the field that go.
+  int Saved = 1;
+  auto ShiftOf = [](SDValue V, unsigned Opcode) -> int {
+    if (V.getOpcode() != Opcode)
+      return -1;
+    auto *C = dyn_cast<ConstantSDNode>(V.getOperand(1));
+    return C && C->getZExtValue() < 32 ? int(C->getZExtValue()) : -1;
+  };
+
+  if (int Amount = ShiftOf(Field, ISD::SHL); Amount > 0) {
+    Pos = Amount;
+    Size = 32 - Pos;
+    Source = Field.getOperand(0);
+    Shift = 0;
+  } else if (Field.getOpcode() == MipsISD::Ext) {
+    Pos = 0;
+    Size = Field.getConstantOperandVal(2);
+    Source = Field;
+    Shift = 0;
+    Saved = 0;
+  } else if (int Amount = ShiftOf(Field, ISD::SRL); Amount > 0) {
+    Pos = 0;
+    Size = 32 - Amount;
+    Source = Field;
+    Shift = 0;
+    Saved = 0;
+  } else if (Field.getOpcode() == ISD::AND) {
+    auto *C = dyn_cast<ConstantSDNode>(Field.getOperand(1));
+    if (!C || !isShiftedMask_32(uint32_t(C->getZExtValue()), Pos, Size))
+      return SDValue();
+    Source = Field.getOperand(0);
+    Shift = Pos;
+    if (int Left = ShiftOf(Source, ISD::SHL); Left >= 0 && Left <= int(Pos)) {
+      Saved += Source.hasOneUse();
+      Source = Source.getOperand(0);
+      Shift = Pos - Left;
+    } else if (int Right = ShiftOf(Source, ISD::SRL);
+               Right >= 0 && Right + Pos + Size <= 32) {
+      // At bit 0, the field would be a single ext.
+      Saved += Pos != 0 && Source.hasOneUse();
+      Source = Source.getOperand(0);
+      Shift = Pos + Right;
+    }
+  } else {
+    return SDValue();
+  }
+
+  uint32_t Written = maskTrailingOnes<uint32_t>(Size) << Pos;
+  if (Written == ~0u || !DAG.MaskedValueIsZero(Base, APInt(32, Written)))
+    return SDValue();
+
+  SDValue Stripped = stripClearedBits(Base, Written, DAG);
+  Saved += Stripped != Base;
+  Saved -= Shift != 0;
+  if (Saved < MinSaved ||
+      (Saved == 1 && isa<ConstantSDNode>(Base) && Field.getOpcode() == ISD::SHL))
+    return SDValue();
+
+  if (Shift != 0)
+    Source = DAG.getNode(ISD::SRL, DL, MVT::i32, Source,
+                         DAG.getShiftAmountConstant(Shift, MVT::i32, DL));
+  return DAG.getNode(MipsISD::Ins, DL, MVT::i32, Source,
+                     DAG.getConstant(Pos, DL, MVT::i32),
+                     DAG.getConstant(Size, DL, MVT::i32), Stripped);
+}
+
 static SDValue performORCombine(SDNode *N, SelectionDAG &DAG,
                                 TargetLowering::DAGCombinerInfo &DCI,
                                 const MipsSubtarget &Subtarget) {
@@ -829,6 +962,19 @@ static SDValue performORCombine(SDNode *N, SelectionDAG &DAG,
     return SDValue();
 
   SDValue FirstOperand = N->getOperand(0), SecondOperand = N->getOperand(1);
+
+  if (Subtarget.isAllegrex() && N->getValueType(0) == MVT::i32) {
+    // Try the way that saves the most operations first.
+    for (int MinSaved : {3, 2, 1}) {
+      if (SDValue Ins = performInsertCombine(FirstOperand, SecondOperand,
+                                             MinSaved, SDLoc(N), DAG))
+        return Ins;
+      if (SDValue Ins = performInsertCombine(SecondOperand, FirstOperand,
+                                             MinSaved, SDLoc(N), DAG))
+        return Ins;
+    }
+  }
+
   unsigned SMPos0, SMSize0, SMPos1, SMSize1;
   ConstantSDNode *CN, *CN1;
 
@@ -1213,6 +1359,8 @@ SDValue  MipsTargetLowering::PerformDAGCombine(SDNode *N, DAGCombinerInfo &DCI)
     return performDivRemCombine(N, DAG, DCI, Subtarget);
   case ISD::SELECT:
     return performSELECTCombine(N, DAG, DCI, Subtarget);
+  case MipsISD::Ins:
+    return performInsCombine(N, DAG, Subtarget);
   case MipsISD::MTLOHI:
     return performMTLOHICombine(N);
   case MipsISD::CMovFP_F:
@@ -1233,6 +1381,31 @@ SDValue  MipsTargetLowering::PerformDAGCombine(SDNode *N, DAGCombinerInfo &DCI)
   }
 
   return SDValue();
+}
+
+void MipsTargetLowering::computeKnownBitsForTargetNode(
+    const SDValue Op, KnownBits &Known, const APInt &DemandedElts,
+    const SelectionDAG &DAG, unsigned Depth) const {
+  Known.resetAll();
+  switch (Op.getOpcode()) {
+  case MipsISD::Ext: {
+    unsigned Pos = Op.getConstantOperandVal(1);
+    unsigned Size = Op.getConstantOperandVal(2);
+    Known = DAG.computeKnownBits(Op.getOperand(0), Depth + 1)
+                .extractBits(Size, Pos)
+                .zext(Known.getBitWidth());
+    break;
+  }
+  case MipsISD::Ins: {
+    unsigned Pos = Op.getConstantOperandVal(1);
+    unsigned Size = Op.getConstantOperandVal(2);
+    KnownBits Field =
+        DAG.computeKnownBits(Op.getOperand(0), Depth + 1).trunc(Size);
+    Known = DAG.computeKnownBits(Op.getOperand(3), Depth + 1);
+    Known.insertBits(Field, Pos);
+    break;
+  }
+  }
 }
 
 bool MipsTargetLowering::isCheapToSpeculateCttz(Type *Ty) const {
