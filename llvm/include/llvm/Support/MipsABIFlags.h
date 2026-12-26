@@ -19,6 +19,16 @@
 namespace llvm {
 namespace Mips {
 
+// Values of the e_flags machine field for the Allegrex (PlayStation Portable).
+// The free toolchain (pspdev) writes a value that is also that of the
+// Loongson 3A; only the architecture, MIPS II, tells them apart. GNU binutils
+// has a value of its own. We write the first and read both.
+enum : unsigned {
+  EF_MIPS_MACH_ALLEGREX = 0x00840000,
+  EF_MIPS_MACH_ALLEGREX_PSPDEV = 0x00a20000,
+};
+
+
 // Values for the xxx_size bytes of an ABI flags structure.
 enum AFL_REG {
   AFL_REG_NONE = 0x00, // No registers

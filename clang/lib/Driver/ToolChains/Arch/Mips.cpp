@@ -66,6 +66,10 @@ void mips::getMipsCPUAndABI(const ArgList &Args, const llvm::Triple &Triple,
     DefMips64CPU = "mips64r6";
   }
 
+  bool IsAllegrex = Triple.getArchName().starts_with("mipsallegrex");
+  if (IsAllegrex)
+    DefMips32CPU = "allegrex";
+
   // MIPS3 is the default for mips64*-unknown-openbsd.
   if (Triple.isOSOpenBSD())
     DefMips64CPU = "mips3";
@@ -108,6 +112,8 @@ void mips::getMipsCPUAndABI(const ArgList &Args, const llvm::Triple &Triple,
 
   if (ABIName.empty() && Triple.isABIN32())
     ABIName = "n32";
+  if (ABIName.empty() && IsAllegrex)
+    ABIName = "eabi";
 
   if (ABIName.empty() &&
       (Triple.getVendor() == llvm::Triple::MipsTechnologies ||
@@ -143,7 +149,7 @@ void mips::getMipsCPUAndABI(const ArgList &Args, const llvm::Triple &Triple,
   if (CPUName.empty()) {
     // Deduce CPU name from ABI name.
     CPUName = llvm::StringSwitch<const char *>(ABIName)
-                  .Case("o32", DefMips32CPU)
+                  .Cases({"o32", "eabi"}, DefMips32CPU)
                   .Cases({"n32", "n64"}, DefMips64CPU)
                   .Default("");
   }
@@ -156,7 +162,7 @@ std::string mips::getMipsABILibSuffix(const ArgList &Args,
   StringRef CPUName, ABIName;
   tools::mips::getMipsCPUAndABI(Args, Triple, CPUName, ABIName);
   return llvm::StringSwitch<std::string>(ABIName)
-      .Case("o32", "")
+      .Cases({"o32", "eabi"}, "")
       .Case("n32", "32")
       .Case("n64", "64");
 }
@@ -307,8 +313,10 @@ void mips::getMIPSTargetFeatures(const Driver &D, const llvm::Triple &Triple,
 
   Arg *ABICallsArg =
       Args.getLastArg(options::OPT_mabicalls, options::OPT_mno_abicalls);
+  // Nothing on the PlayStation Portable is position-independent that way.
   UseAbiCalls =
-      !ABICallsArg || ABICallsArg->getOption().matches(options::OPT_mabicalls);
+      ABICallsArg ? ABICallsArg->getOption().matches(options::OPT_mabicalls)
+                  : CPUName != "allegrex";
 
   if (IsN64 && NonPIC && (!ABICallsArg || UseAbiCalls)) {
     D.Diag(diag::warn_drv_unsupported_pic_with_mabicalls)
@@ -503,6 +511,7 @@ mips::IEEE754Standard mips::getIEEE754Standard(StringRef &CPU) {
   return (IEEE754Standard)llvm::StringSwitch<int>(getISAForCPU(CPU))
       .Case("mips1", Legacy)
       .Case("mips2", Legacy)
+      .Case("allegrex", Legacy)
       .Case("mips3", Legacy)
       .Case("mips4", Legacy)
       .Case("mips5", Legacy)

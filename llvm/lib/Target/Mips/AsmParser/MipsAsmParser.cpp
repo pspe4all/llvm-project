@@ -580,6 +580,7 @@ public:
 
     parser.addAliasForDirective(".asciiz", ".asciz");
     parser.addAliasForDirective(".hword", ".2byte");
+    parser.addAliasForDirective(".half", ".2byte");
     parser.addAliasForDirective(".word", ".4byte");
     parser.addAliasForDirective(".dword", ".8byte");
 
@@ -657,6 +658,7 @@ public:
   bool isABI_N32() const { return ABI.IsN32(); }
   bool isABI_N64() const { return ABI.IsN64(); }
   bool isABI_O32() const { return ABI.IsO32(); }
+  bool isABI_EABI() const { return ABI.IsEABI(); }
   bool isABI_FPXX() const {
     return getSTI().hasFeature(Mips::FeatureFPXX);
   }
@@ -760,6 +762,9 @@ public:
     return (getSTI().hasFeature(Mips::FeatureCnMipsP));
   }
 
+  bool isAllegrex() const {
+    return getSTI().hasFeature(Mips::FeatureAllegrex);
+  }
   bool isR5900() const { return (getSTI().hasFeature(Mips::FeatureR5900)); }
   bool isLoongson2E() const {
     return getSTI().hasFeature(Mips::FeatureLoongson2E);

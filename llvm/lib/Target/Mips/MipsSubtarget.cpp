@@ -55,7 +55,8 @@ MipsSubtarget::MipsSubtarget(const Triple &TT, StringRef CPU, StringRef FS,
       IsSingleFloat(false), IsFPXX(false), NoABICalls(false), Abs2008(false),
       IsFP64bit(false), UseOddSPReg(true), IsNaN2008bit(false),
       IsGP64bit(false), HasVFPU(false), HasCnMips(false), HasCnMipsP(false),
-      IsR5900(false), FixR5900(false), HasMips3_32(false), HasMips3_32r2(false),
+      IsR5900(false), IsAllegrex(false),
+      FixR5900(false), HasMips3_32(false), HasMips3_32r2(false),
       HasMips4_32(false), HasMips4_32r2(false), HasMips5_32r2(false),
       InMips16Mode(false), InMips16HardFloat(CLOpts.mips16_hard_float),
       InMicroMipsMode(false), HasDSP(false), HasDSPR2(false), HasDSPR3(false),
@@ -79,11 +80,11 @@ MipsSubtarget::MipsSubtarget(const Triple &TT, StringRef CPU, StringRef FS,
     report_fatal_error("Code generation for MIPS-V is not implemented", false);
 
   // nanoMIPS is 32-bit architecture and always uses the P32 ABI.
-  // Other MIPS 32-bit architectures supports only O32 ABI.
+  // Other MIPS 32-bit architectures support the O32 ABI, and EABI.
   // 64-bit MIPS architectures supports all ABIs except P32.
   const bool IsValidArchABI =
       (hasNanoMips() && isABI_P32()) ||
-      (!hasNanoMips() && ((!isGP64bit() && isABI_O32()) || isGP64bit()));
+      (!hasNanoMips() && ((!isGP64bit() && (isABI_O32() || isABI_EABI())) || isGP64bit()));
 
   if (!IsValidArchABI)
     report_fatal_error("Invalid Arch & ABI pair.", false);
@@ -305,7 +306,7 @@ MipsSubtarget::initializeSubtargetDependencies(StringRef CPU, StringRef FS,
 
   if (StackAlignOverride)
     stackAlignment = *StackAlignOverride;
-  else if (isABI_N32() || isABI_N64() || isABI_P32())
+  else if (isABI_N32() || isABI_N64() || isABI_P32() || isABI_EABI())
     stackAlignment = Align(16);
   else {
     assert(isABI_O32() && "Unknown ABI for stack alignment!");
@@ -333,6 +334,7 @@ bool MipsSubtarget::isABI_N64() const { return getABI().IsN64(); }
 bool MipsSubtarget::isABI_N32() const { return getABI().IsN32(); }
 bool MipsSubtarget::isABI_O32() const { return getABI().IsO32(); }
 bool MipsSubtarget::isABI_P32() const { return getABI().IsP32(); }
+bool MipsSubtarget::isABI_EABI() const { return getABI().IsEABI(); }
 
 const SelectionDAGTargetInfo *MipsSubtarget::getSelectionDAGInfo() const {
   return TSInfo.get();

@@ -155,6 +155,9 @@ class MipsSubtarget : public MipsGenSubtargetInfo {
   bool IsLoongson2E = false;
   bool IsLoongson2F = false;
 
+  // IsAllegrex - CPU is Allegrex (PlayStation Portable).
+  bool IsAllegrex;
+
   // FixR5900 - Enable R5900 short loop erratum fix.
   bool FixR5900;
 
@@ -278,6 +281,7 @@ public:
   bool isABI_N32() const;
   bool isABI_O32() const;
   bool isABI_P32() const;
+  bool isABI_EABI() const;
   const MipsABIInfo &getABI() const { return ABI; }
   bool isABI_FPXX() const { return isABI_O32() && IsFPXX; }
 
@@ -342,6 +346,14 @@ public:
   bool isLoongson2F() const { return IsLoongson2F; }
   bool useLLSC() const { return UseLLSC; }
   bool useSync() const { return UseSync; }
+  bool isAllegrex() const { return IsAllegrex; }
+  /// Has ext, ins, seb, seh, wsbh, rotr and rotrv: the integer instructions of
+  /// MIPS32r2 that the Allegrex has too, with the same encodings.
+  bool hasMips32r2Int() const { return hasMips32r2() || isAllegrex(); }
+  /// Has movz and movn on general registers.
+  bool hasMovzMovn() const {
+    return hasMips4() || hasMips32() || isAllegrex();
+  }
   bool fixR5900() const { return FixR5900; }
 
   bool isLittle() const { return IsLittle; }
@@ -358,7 +370,8 @@ public:
   bool isPTR64bit() const { return IsPTR64bit; }
   bool isPTR32bit() const { return !IsPTR64bit; }
   bool hasSym32() const {
-    return (HasSym32 && isABI_N64()) || isABI_N32() || isABI_O32();
+    return (HasSym32 && isABI_N64()) || isABI_N32() || isABI_O32() ||
+           isABI_EABI();
   }
   bool isSingleFloat() const { return IsSingleFloat; }
   bool isTargetCOFF() const { return getTargetTriple().isOSBinFormatCOFF(); }
@@ -408,7 +421,7 @@ public:
   bool useXGOT() const { return UseXGOT; }
 
   /// Features related to the presence of specific instructions.
-  bool hasExtractInsert() const { return !inMips16Mode() && hasMips32r2(); }
+  bool hasExtractInsert() const { return !inMips16Mode() && hasMips32r2Int(); }
   bool hasMTHC1() const { return hasMips32r2(); }
 
   bool isTargetWindows() const { return getTargetTriple().isOSWindows(); }

@@ -760,7 +760,9 @@ static bool delayHasHazard(const MipsSubtarget &STI,
 
     // MIPS-I through MIPS-III have the same problem when a value is moved
     // out of the floating point unit:
-    if (!STI.hasMips32() && !STI.hasMips4() && TII->HasFPUDelaySlot(Candidate))
+    // The Allegrex waits by itself.
+    if (!STI.hasMips32() && !STI.hasMips4() && !STI.isAllegrex() &&
+        TII->HasFPUDelaySlot(Candidate))
       return delayExposesHazard(
           BranchInfo, Candidate,
           [TII](const MachineInstr &InShadow, const MachineInstr &Cand) {
@@ -823,7 +825,7 @@ static bool searchRange(MachineBasicBlock &MBB, IterTy Begin, IterTy End,
 
     // In mips1-4, should not put mflo into the delay slot for the return.
     if ((IsMFLOMFHI(CurrI->getOpcode())) &&
-        (!STI.hasMips32() && !STI.hasMips5()))
+        (!STI.hasMips32() && !STI.hasMips5() && !STI.isAllegrex()))
       continue;
 
     // This is complicated by the tail call optimization. For non-PIC code

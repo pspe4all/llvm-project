@@ -392,6 +392,7 @@ static const char *getABIString(const MipsABIInfo &ABI) {
   case MipsABIInfo::ABI::N64:  return "abi64";
   case MipsABIInfo::ABI::P32:
     return "abiP32";
+  case MipsABIInfo::ABI::EABI: return "eabi32";
   default: llvm_unreachable("Unknown Mips ABI");
   }
 }

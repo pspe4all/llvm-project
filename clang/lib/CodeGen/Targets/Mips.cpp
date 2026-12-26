@@ -53,6 +53,27 @@ public:
   ABIArgInfo extendType(QualType Ty, llvm::Type *Padding = nullptr) const;
 };
 
+/// The 32-bit EABI with a single-precision FPU, as GCC implements it: that of
+/// the PlayStation Portable.
+///
+/// GCC defined this ABI in terms of the machine mode of a type, which is why a
+/// structure that is just a float goes where a float goes, and one that is as
+/// big and as aligned as a long long goes where a long long goes.
+class MipsEABIInfo : public ABIInfo {
+  bool hasBlockMember(QualType Ty) const;
+  bool isLikeFloat(QualType Ty) const;
+  bool isLikeLongLong(QualType Ty) const;
+
+public:
+  MipsEABIInfo(CodeGenTypes &CGT) : ABIInfo(CGT) {}
+
+  ABIArgInfo classifyReturnType(QualType RetTy) const;
+  ABIArgInfo classifyArgumentType(QualType Ty, bool IsNamed) const;
+  void computeInfo(CGFunctionInfo &FI) const override;
+  RValue EmitVAArg(CodeGenFunction &CGF, Address VAListAddr, QualType Ty,
+                   AggValueSlot Slot) const override;
+};
+
 class MIPSTargetCodeGenInfo : public TargetCodeGenInfo {
   bool IsO32;
   unsigned SizeOfUnwindException;
@@ -60,6 +81,9 @@ public:
   MIPSTargetCodeGenInfo(CodeGenTypes &CGT, bool IsO32)
       : TargetCodeGenInfo(std::make_unique<MipsABIInfo>(CGT, IsO32)),
         IsO32(IsO32), SizeOfUnwindException(IsO32 ? 24 : 32) {}
+  MIPSTargetCodeGenInfo(std::unique_ptr<MipsEABIInfo> Info)
+      : TargetCodeGenInfo(std::move(Info)), IsO32(false),
+        SizeOfUnwindException(24) {}
 
   int getDwarfEHStackPointer(CodeGen::CodeGenModule &CGM) const override {
     return 29;
@@ -519,6 +543,139 @@ ABIArgInfo MipsABIInfo::extendType(QualType Ty, llvm::Type *Padding) const {
   return ABIArgInfo::getExtend(Ty, /*T=*/nullptr, Padding);
 }
 
+/// Whether an aggregate contains, at any depth, an array or a structure whose
+/// size is not that of an integer. GCC then always handles it in memory.
+bool MipsEABIInfo::hasBlockMember(QualType Ty) const {
+  if (const ConstantArrayType *AT = getContext().getAsConstantArrayType(Ty))
+    if (hasBlockMember(AT->getElementType()))
+      return true;
+
+  if (const auto *RD = Ty->getAsRecordDecl()) {
+    auto IsBlock = [&](QualType MemberTy) {
+      if (!isAggregateTypeForABI(MemberTy))
+        return false;
+      uint64_t Size = getContext().getTypeSize(MemberTy);
+      return (Size && !llvm::isPowerOf2_64(Size)) || hasBlockMember(MemberTy);
+    };
+    if (const auto *CXXRD = dyn_cast<CXXRecordDecl>(RD))
+      for (const auto &Base : CXXRD->bases())
+        if (!isEmptyRecord(getContext(), Base.getType(), true) &&
+            IsBlock(Base.getType()))
+          return true;
+    for (const auto *FD : RD->fields())
+      if (IsBlock(FD->getType()))
+        return true;
+  }
+  return false;
+}
+
+bool MipsEABIInfo::isLikeFloat(QualType Ty) const {
+  if (!Ty->isStructureOrClassType())
+    return false;
+  const Type *Elt = isSingleElementStruct(Ty, getContext());
+  return Elt && Elt->isSpecificBuiltinType(BuiltinType::Float);
+}
+
+bool MipsEABIInfo::isLikeLongLong(QualType Ty) const {
+  if (getContext().getTypeSize(Ty) != 64)
+    return false;
+  if (Ty->isVectorType())
+    return true;
+  return getContext().getTypeAlign(Ty) >= 64 && !Ty->isAnyComplexType() &&
+         !hasBlockMember(Ty);
+}
+
+ABIArgInfo MipsEABIInfo::classifyArgumentType(QualType Ty, bool IsNamed) const {
+  Ty = useFirstFieldIfTransparentUnion(Ty);
+  uint64_t Size = getContext().getTypeSize(Ty);
+  unsigned AS = getDataLayout().getAllocaAddrSpace();
+
+  if (isAggregateTypeForABI(Ty) || Ty->isVectorType()) {
+    if (Size == 0)
+      return ABIArgInfo::getIgnore();
+
+    if (CGCXXABI::RecordArgABI RAA = getRecordArgABI(Ty, getCXXABI()))
+      return getNaturalAlignIndirect(Ty, AS,
+                                     RAA == CGCXXABI::RAA_DirectInMemory);
+
+    // GCC reads an unnamed one from the general registers.
+    if (IsNamed && isLikeFloat(Ty))
+      return ABIArgInfo::getDirect(llvm::Type::getFloatTy(getVMContext()));
+    if (Size <= 32)
+      return ABIArgInfo::getDirect(llvm::Type::getInt32Ty(getVMContext()));
+    if (isLikeLongLong(Ty))
+      return ABIArgInfo::getDirect(llvm::Type::getInt64Ty(getVMContext()));
+
+    // By address. The caller need not copy a named argument: the callee must
+    // do it before it writes to it. It must copy an unnamed one.
+    if (IsNamed)
+      return ABIArgInfo::getIndirectAliased(
+          getContext().getTypeAlignInChars(Ty), AS);
+    return getNaturalAlignIndirect(Ty, AS, /*ByVal=*/false);
+  }
+
+  if (const auto *ED = Ty->getAsEnumDecl())
+    Ty = ED->getIntegerType();
+
+  if (Size > 64)
+    return getNaturalAlignIndirect(Ty, AS, /*ByVal=*/false);
+
+  return isPromotableIntegerTypeForABI(Ty) ? ABIArgInfo::getExtend(Ty)
+                                           : ABIArgInfo::getDirect();
+}
+
+ABIArgInfo MipsEABIInfo::classifyReturnType(QualType RetTy) const {
+  if (RetTy->isVoidType())
+    return ABIArgInfo::getIgnore();
+
+  uint64_t Size = getContext().getTypeSize(RetTy);
+  if (Size == 0)
+    return ABIArgInfo::getIgnore();
+  if (Size > 64)
+    return getNaturalAlignIndirect(RetTy, getDataLayout().getAllocaAddrSpace());
+
+  if (isAggregateTypeForABI(RetTy) || RetTy->isVectorType()) {
+    if (const auto *CT = RetTy->getAs<ComplexType>())
+      if (CT->getElementType()->isSpecificBuiltinType(BuiltinType::Float))
+        return ABIArgInfo::getDirect();
+    if (isLikeFloat(RetTy))
+      return ABIArgInfo::getDirect(llvm::Type::getFloatTy(getVMContext()));
+    return ABIArgInfo::getDirect(
+        llvm::IntegerType::get(getVMContext(), Size <= 32 ? 32 : 64));
+  }
+
+  if (const auto *ED = RetTy->getAsEnumDecl())
+    RetTy = ED->getIntegerType();
+
+  return isPromotableIntegerTypeForABI(RetTy) ? ABIArgInfo::getExtend(RetTy)
+                                              : ABIArgInfo::getDirect();
+}
+
+void MipsEABIInfo::computeInfo(CGFunctionInfo &FI) const {
+  if (!getCXXABI().classifyReturnType(FI))
+    FI.getReturnInfo() = classifyReturnType(FI.getReturnType());
+
+  unsigned Index = 0, Named = FI.getNumRequiredArgs();
+  for (auto &I : FI.arguments())
+    I.info = classifyArgumentType(I.type, Index++ < Named);
+}
+
+RValue MipsEABIInfo::EmitVAArg(CodeGenFunction &CGF, Address VAListAddr,
+                               QualType Ty, AggValueSlot Slot) const {
+  ABIArgInfo Info = classifyArgumentType(Ty, /*IsNamed=*/false);
+  if (Info.isIgnore())
+    return Slot.asRValue();
+
+  auto TyInfo = getContext().getTypeInfoInChars(Ty);
+  // What is passed as a long long is aligned like one.
+  if (!Info.isIndirect())
+    TyInfo.Align = CharUnits::fromQuantity(
+        TyInfo.Width.getQuantity() == 8 ? 8 : 4);
+  return emitVoidPtrVAArg(CGF, VAListAddr, Ty, Info.isIndirect(), TyInfo,
+                          CharUnits::fromQuantity(4),
+                          /*AllowHigherAlign=*/true, Slot);
+}
+
 bool
 MIPSTargetCodeGenInfo::initDwarfEHRegSizeTable(CodeGen::CodeGenFunction &CGF,
                                                llvm::Value *Address) const {
@@ -561,6 +718,9 @@ MIPSTargetCodeGenInfo::initDwarfEHRegSizeTable(CodeGen::CodeGenFunction &CGF,
 
 std::unique_ptr<TargetCodeGenInfo>
 CodeGen::createMIPSTargetCodeGenInfo(CodeGenModule &CGM, bool IsOS32) {
+  if (CGM.getTarget().getABI() == "eabi")
+    return std::make_unique<MIPSTargetCodeGenInfo>(
+        std::make_unique<MipsEABIInfo>(CGM.getTypes()));
   return std::make_unique<MIPSTargetCodeGenInfo>(CGM.getTypes(), IsOS32);
 }
 

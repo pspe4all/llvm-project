@@ -58,18 +58,27 @@ public:
         DspRev(NoDSP), HasMSA(false), DisableMadd4(false), FPMode(FPXX) {
     TheCXXABI.set(TargetCXXABI::GenericMIPS);
 
-    if (Triple.isMIPS32())
+    if (isAllegrexTriple(Triple))
+      setABI("eabi");
+    else if (Triple.isMIPS32())
       setABI("o32");
     else if (Triple.isABIN32())
       setABI("n32");
     else
       setABI("n64");
 
-    CPU = ABI == "o32" ? "mips32r2" : "mips64r2";
+    if (isAllegrexTriple(Triple))
+      CPU = "allegrex";
+    else
+      CPU = ABI == "o32" ? "mips32r2" : "mips64r2";
 
     CanUseBSDABICalls = Triple.isOSFreeBSD() ||
                         Triple.isOSOpenBSD();
     HasStrictFP = true;
+  }
+
+  static bool isAllegrexTriple(const llvm::Triple &Triple) {
+    return Triple.getArchName().starts_with("mipsallegrex");
   }
 
   bool isIEEE754_2008Default() const { return ISARev == 6; }
@@ -78,7 +87,7 @@ public:
     if ((ISALevel == 32 && ISARev == 6) || ABI == "n32" || ABI == "n64" ||
         ABI == "64")
       return FP64;
-    else if (ISALevel == 1)
+    else if (ISALevel == 1 || CPU == "allegrex")
       return FP32;
     else
       return FPXX;
@@ -99,6 +108,13 @@ public:
       return true;
     }
 
+    if (Name == "eabi") {
+      setO32ABITypes();
+      // The stack is only aligned on 16 bytes; a 4x4 matrix is not worth more.
+      MaxVectorAlign = 128;
+      ABI = Name;
+      return true;
+    }
     if (Name == "n32") {
       setN32ABITypes();
       ABI = Name;
@@ -179,6 +195,8 @@ public:
       Features["mips64r2"] = Features["cnmips"] = true;
     else if (CPU == "octeon+")
       Features["mips64r2"] = Features["cnmips"] = Features["cnmipsp"] = true;
+    else if (CPU == "allegrex")
+      Features["allegrex"] = Features["single-float"] = true;
     else if (StringRef ISA = getISAForCPU(CPU); ISA != CPU) {
       Features[ISA] = true;
       setASEsForCPU(CPU, Features);
@@ -455,7 +473,7 @@ public:
         {{"gp"}, "$28"}, {{"sp", "$sp"}, "$29"}, {{"fp", "$fp"}, "$30"},
         {{"ra"}, "$31"}
     };
-    if (ABI == "o32")
+    if (ABI == "o32" || ABI == "eabi")
       return llvm::ArrayRef(O32RegAliases);
     return llvm::ArrayRef(NewABIRegAliases);
   }

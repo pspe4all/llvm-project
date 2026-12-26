@@ -223,6 +223,11 @@ def FeatureLLSC : SubtargetFeature<"llsc", "UseLLSC", "true",
                                    "Use ll and sc for atomic operations and "
                                    "sync for fences", [FeatureSync]>;
 
+def FeatureAllegrex
+    : SubtargetFeature<"allegrex", "IsAllegrex", "true",
+                       "Allegrex (PlayStation Portable) Support",
+                       [FeatureMips2, FeatureSingleFloat]>;
+
 def FeatureUseTCCInDIV : SubtargetFeature<
                                "use-tcc-in-div",
                                "UseTCCInDIV", "false",
@@ -301,6 +306,7 @@ foreach i = {1-31} in
 include "MipsScheduleI6400.td"
 include "MipsScheduleP5600.td"
 include "MipsScheduleGeneric.td"
+include "MipsScheduleAllegrex.td"
 
 defm : RemapAllTargetPseudoPointerOperands<mips_ptr_rc>;
 
@@ -420,6 +426,8 @@ def : Proc<"octeon+",
            [FeatureMips64r2, FeatureCnMips, FeatureCnMipsP, FeatureLLSC]>;
 def : ProcessorModel<"p5600", MipsP5600Model, [ImplP5600, FeatureLLSC]>;
 def : Proc<"r5900", [FeatureR5900, FeatureSync]>;
+def : ProcessorModel<"allegrex", MipsAllegrexModel,
+                     [FeatureAllegrex, FeatureLLSC]>;
 def : ProcessorModel<"i6400", MipsI6400Model, [ImplI6400, FeatureLLSC]>;
 def : ProcessorModel<"i6500", MipsI6400Model, [ImplI6500, FeatureLLSC]>;
 def : Proc<"nanomips", [FeatureNanoMips, FeatureLLSC]>;

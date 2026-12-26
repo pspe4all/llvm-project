@@ -17,6 +17,7 @@
 #include "llvm/Object/ELF.h"
 #include "llvm/Object/ELFTypes.h"
 #include "llvm/Object/Error.h"
+#include "llvm/Support/MipsABIFlags.h"
 #include "llvm/Support/ARMAttributeParser.h"
 #include "llvm/Support/ARMBuildAttributes.h"
 #include "llvm/Support/ErrorHandling.h"
@@ -158,6 +159,11 @@ SubtargetFeatures ELFObjectFileBase::getMIPSFeatures() const {
     break;
   case ELF::EF_MIPS_MACH_LS2F:
     Features.AddFeature("loongson2f");
+    break;
+  case Mips::EF_MIPS_MACH_ALLEGREX:
+  case Mips::EF_MIPS_MACH_ALLEGREX_PSPDEV:
+    if ((PlatformFlags & ELF::EF_MIPS_ARCH) == ELF::EF_MIPS_ARCH_2)
+      Features.AddFeature("allegrex");
     break;
   default:
     // No feature associated with this value.

@@ -39,7 +39,8 @@ static constexpr llvm::StringLiteral ValidCPUNames[] = {
     {"mips1"},      {"mips2"},      {"mips3"},      {"mips4"},    {"mips5"},
     {"mips32"},     {"mips32r2"},   {"mips32r3"},   {"mips32r5"}, {"mips32r6"},
     {"mips64"},     {"mips64r2"},   {"mips64r3"},   {"mips64r5"}, {"mips64r6"},
-    {"octeon"},     {"octeon+"},    {"p5600"},      {"r5900"},    {"i6400"},
+    {"octeon"},     {"octeon+"},    {"p5600"},      {"r5900"},    {"allegrex"},
+    {"i6400"},
     {"i6500"},      {"r2000"},      {"r3000"},      {"r6000"},    {"r4000"},
     {"r4400"},      {"r4600"},      {"orion"},      {"r4700"},    {"vr4300"},
     {"loongson2e"}, {"loongson2f"}, {"r8000"},      {"r10000"},   {"r12000"},
@@ -115,7 +116,7 @@ void MipsTargetInfo::setISAFromFeatures(
     auto [Level, Rev] =
         llvm::StringSwitch<std::pair<unsigned, unsigned>>(Feature)
             .Case("+mips1", {1, 0})
-            .Case("+mips2", {2, 0})
+            .Cases({"+mips2", "+allegrex"}, {2, 0})
             .Cases({"+mips3", "+r5900", "+loongson2e", "+loongson2f"}, {3, 0})
             .Case("+mips4", {4, 0})
             .Case("+mips5", {5, 0})
@@ -168,13 +169,13 @@ void MipsTargetInfo::getTargetDefines(const LangOptions &Opts,
   Builder.defineMacro("__mips", Twine(ISALevel));
   Builder.defineMacro("_MIPS_ISA", "_MIPS_ISA_MIPS" + Twine(ISALevel));
 
-  if (ABI != "o32") {
+  if (ABI != "o32" && ABI != "eabi") {
     Builder.defineMacro("__mips64");
     Builder.defineMacro("__mips64__");
   }
 
   // Like GCC, R3000 and R4000 give the register size.
-  if (ABI == "o32") {
+  if (ABI == "o32" || ABI == "eabi") {
     DefineStd(Builder, "R3000", Opts);
     Builder.defineMacro("_R3000");
   } else {
@@ -218,6 +219,8 @@ void MipsTargetInfo::getTargetDefines(const LangOptions &Opts,
     Builder.defineMacro("__mips_n64");
     Builder.defineMacro("_ABI64", "3");
     Builder.defineMacro("_MIPS_SIM", "_ABI64");
+  } else if (ABI == "eabi") {
+    Builder.defineMacro("__mips_eabi");
   } else
     llvm_unreachable("Invalid ABI.");
 
@@ -315,6 +318,16 @@ void MipsTargetInfo::getTargetDefines(const LangOptions &Opts,
   // _MIPS_TUNE is the same as _MIPS_ARCH.
   defineProcessorMacros(Builder, "_MIPS_ARCH", CPU);
   defineProcessorMacros(Builder, "_MIPS_TUNE", CPU);
+
+  // The names the PlayStation Portable toolchains define.
+  if (isAllegrexTriple(getTriple()) &&
+      getTriple().getOSAndEnvironmentName().starts_with("psp")) {
+    DefineStd(Builder, "psp", Opts);
+    Builder.defineMacro("__PSP__");
+    Builder.defineMacro("_PSP");
+    if (Opts.GNUMode)
+      Builder.defineMacro("PSP");
+  }
 
   if (StringRef(CPU).starts_with("octeon"))
     Builder.defineMacro("__OCTEON__");

@@ -94,6 +94,7 @@ ArrayRef<MCPhysReg> MipsABIInfo::getArgRegs(bool Is64Bit) const {
   assert(IsKnown() && "Unknown ABI");
   if (Is64Bit)
     return ArrayRef(Mips64IntRegs).take_front(IsO32() ? 4 : 8);
+  // EABI has the 8 registers of N32.
   return IsO32()   ? ArrayRef(O32IntRegs)
          : IsP32() ? ArrayRef(P32IntRegs)
                    : ArrayRef(NABIIntRegs);
@@ -106,6 +107,7 @@ ArrayRef<MCPhysReg> MipsABIInfo::GetByValArgRegs() const {
 unsigned MipsABIInfo::getRegAltNameIndex() const {
   switch (ThisABI) {
   case ABI::O32:
+  case ABI::EABI:
     return Mips::OABIRegAltName;
   case ABI::N32:
   case ABI::N64:
@@ -147,6 +149,7 @@ MCRegister MipsABIInfo::getReturnReg(unsigned I, bool Is64Bit) const {
   case ABI::O32:
   case ABI::N32:
   case ABI::N64:
+  case ABI::EABI:
     return getReg(ReturnRegs, I, Is64Bit);
   case ABI::P32:
     return getReg(PABIReturnRegs, I, Is64Bit);
@@ -163,6 +166,8 @@ ArrayRef<MCPhysReg> MipsABIInfo::getVarArgRegs(bool isGP64bit) const {
     else
       return ArrayRef(O32IntRegs);
   }
+  if (IsEABI())
+    return ArrayRef(NABIIntRegs);
   if (IsN32() || IsN64())
     return ArrayRef(Mips64IntRegs);
   if (IsP32())
@@ -173,7 +178,7 @@ ArrayRef<MCPhysReg> MipsABIInfo::getVarArgRegs(bool isGP64bit) const {
 unsigned MipsABIInfo::GetCalleeAllocdArgSizeInBytes(CallingConv::ID CC) const {
   if (IsO32())
     return CC != CallingConv::Fast ? 16 : 0;
-  if (IsN32() || IsN64() || IsP32())
+  if (IsN32() || IsN64() || IsP32() || IsEABI())
     return 0;
   llvm_unreachable("Unhandled ABI");
 }
@@ -187,6 +192,8 @@ MipsABIInfo MipsABIInfo::computeTargetABI(const Triple &TT, StringRef ABIName) {
     return MipsABIInfo::N64();
   if (ABIName.starts_with("p32"))
     return MipsABIInfo::P32();
+  if (ABIName.starts_with("eabi"))
+    return MipsABIInfo::EABI();
   if (TT.isABIN32())
     return MipsABIInfo::N32();
   assert(ABIName.empty() && "Unknown ABI option for MIPS");
@@ -195,6 +202,8 @@ MipsABIInfo MipsABIInfo::computeTargetABI(const Triple &TT, StringRef ABIName) {
     return MipsABIInfo::N64();
   if (TT.isNanoMips())
     return MipsABIInfo::P32();
+  if (TT.getArchName().starts_with("mipsallegrex"))
+    return MipsABIInfo::EABI();
   return MipsABIInfo::O32();
 }
 

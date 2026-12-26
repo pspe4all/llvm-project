@@ -155,7 +155,11 @@ static ArchTreeEdge archTree[] = {
     {EF_MIPS_ARCH_4, EF_MIPS_ARCH_3},
     // MIPS32 extensions.
     {EF_MIPS_ARCH_32R2, EF_MIPS_ARCH_32},
-    // MIPS II extensions.
+    // MIPS II extensions. The two numbers of the Allegrex are the same
+    // processor; pspdev's one wins.
+    {EF_MIPS_ARCH_2 | Mips::EF_MIPS_MACH_ALLEGREX_PSPDEV,
+     EF_MIPS_ARCH_2 | Mips::EF_MIPS_MACH_ALLEGREX},
+    {EF_MIPS_ARCH_2 | Mips::EF_MIPS_MACH_ALLEGREX, EF_MIPS_ARCH_2},
     {EF_MIPS_ARCH_3, EF_MIPS_ARCH_2},
     {EF_MIPS_ARCH_32, EF_MIPS_ARCH_2},
     // MIPS I extensions.
@@ -208,7 +212,11 @@ static StringRef getMachName(uint32_t flags) {
     return "loongson2e";
   case EF_MIPS_MACH_LS2F:
     return "loongson2f";
+  case Mips::EF_MIPS_MACH_ALLEGREX:
+    return "allegrex";
   case EF_MIPS_MACH_LS3A:
+    if ((flags & EF_MIPS_ARCH) == EF_MIPS_ARCH_2)
+      return "allegrex";
     return "loongson3a";
   case EF_MIPS_MACH_OCTEON:
     return "octeon";

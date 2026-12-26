@@ -157,7 +157,7 @@ static bool expandAtomicCmpSwapSubword(MachineBasicBlock &BB,
   BuildMI(sinkMBB, DL, TII->get(Mips::SRLV), Dest)
       .addReg(Scratch2)
       .addReg(ShiftAmnt);
-  if (STI->hasMips32r2()) {
+  if (STI->hasMips32r2Int()) {
     BuildMI(sinkMBB, DL, TII->get(SEOp), Dest).addReg(Dest);
   } else {
     const unsigned ShiftImm =
@@ -419,7 +419,7 @@ static bool expandAtomicBinOpSubword(MachineBasicBlock &BB,
   Register OldVal = I->getOperand(6).getReg();
   Register BinOpRes = I->getOperand(7).getReg();
   Register StoreVal = I->getOperand(8).getReg();
-  bool NoMovnInstr = (IsMin || IsMax) && !STI->hasMips4() && !STI->hasMips32();
+  bool NoMovnInstr = (IsMin || IsMax) && !STI->hasMovzMovn();
 
   const BasicBlock *LLVM_BB = BB.getBasicBlock();
   MachineBasicBlock *loopMBB = MF->CreateMachineBasicBlock(LLVM_BB);
@@ -491,7 +491,7 @@ static bool expandAtomicBinOpSubword(MachineBasicBlock &BB,
       BuildMI(loopMBB, DL, TII->get(Mips::ANDi), StoreVal)
           .addReg(StoreVal)
           .addImm(OpMask);
-    } else if (STI->hasMips32r2()) {
+    } else if (STI->hasMips32r2Int()) {
       BuildMI(loopMBB, DL, TII->get(SEOp), StoreVal).addReg(StoreVal);
     } else {
       const unsigned ShiftImm = SEOp == Mips::SEH ? 16 : 24;
@@ -533,7 +533,7 @@ static bool expandAtomicBinOpSubword(MachineBasicBlock &BB,
       BuildMI(loopMBB, DL, TII->get(OR), BinOpRes)
           .addReg(BinOpRes)
           .addReg(Scratch4);
-    } else if (STI->hasMips4() || STI->hasMips32()) {
+    } else if (STI->hasMovzMovn()) {
       // max: move BinOpRes, StoreVal
       //      movn BinOpRes, Incr, Scratch4, BinOpRes
       // min: move BinOpRes, StoreVal
@@ -662,7 +662,7 @@ static bool expandAtomicBinOpSubword(MachineBasicBlock &BB,
         .addReg(Dest)
         .addReg(ShiftAmnt);
 
-    if (STI->hasMips32r2()) {
+    if (STI->hasMips32r2Int()) {
       BuildMI(sinkMBB, DL, TII->get(SEOp), Dest).addReg(Dest);
     } else {
       const unsigned ShiftImm = SEOp == Mips::SEH ? 16 : 24;
@@ -829,7 +829,7 @@ static bool expandAtomicBinOp(MachineBasicBlock &BB,
     llvm_unreachable("Unknown pseudo atomic!");
   }
 
-  bool NoMovnInstr = (IsMin || IsMax) && !STI->hasMips4() && !STI->hasMips32();
+  bool NoMovnInstr = (IsMin || IsMax) && !STI->hasMovzMovn();
   const BasicBlock *LLVM_BB = BB.getBasicBlock();
   MachineBasicBlock *loopMBB = MF->CreateMachineBasicBlock(LLVM_BB);
   MachineBasicBlock *loop1MBB = nullptr;
@@ -933,7 +933,7 @@ static bool expandAtomicBinOp(MachineBasicBlock &BB,
       BuildMI(loopMBB, DL, TII->get(OR), Scratch)
           .addReg(Scratch)
           .addReg(Scratch2);
-    } else if (STI->hasMips4() || STI->hasMips32()) {
+    } else if (STI->hasMovzMovn()) {
       // max: move Scratch, OldVal
       //      movn Scratch, Incr, Scratch2, Scratch
       // min: move Scratch, OldVal

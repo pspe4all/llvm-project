@@ -101,7 +101,9 @@ MVT MipsTargetLowering::getRegisterTypeForCallingConv(LLVMContext &Context,
     return getRegisterType(Context, VT);
 
   if (VT.isPow2VectorType() && VT.getVectorElementType().isRound())
-    return Subtarget.isABI_O32() || VT.getSizeInBits() == 32 ? MVT::i32
+    return Subtarget.isABI_O32() || Subtarget.isABI_EABI() ||
+                   VT.getSizeInBits() == 32
+               ? MVT::i32
                                                              : MVT::i64;
   return getRegisterType(Context, VT.getVectorElementType());
 }
@@ -111,7 +113,7 @@ unsigned MipsTargetLowering::getNumRegistersForCallingConv(LLVMContext &Context,
                                                            EVT VT) const {
   if (VT.isVector()) {
     if (VT.isPow2VectorType() && VT.getVectorElementType().isRound())
-      return divideCeil(VT.getSizeInBits(), Subtarget.isABI_O32() ? 32 : 64);
+      return divideCeil(VT.getSizeInBits(), Subtarget.isABI_O32() || Subtarget.isABI_EABI() ? 32 : 64);
     return VT.getVectorNumElements() *
            getNumRegisters(Context, VT.getVectorElementType());
   }
@@ -340,7 +342,7 @@ MipsTargetLowering::MipsTargetLowering(const MipsTargetMachine &TM,
   setOperationAction(ISD::DYNAMIC_STACKALLOC, MVT::i32,  Expand);
   setOperationAction(ISD::DYNAMIC_STACKALLOC, MVT::i64,  Expand);
 
-  if (!Subtarget.hasMips32r2())
+  if (!Subtarget.hasMips32r2Int())
     setOperationAction(ISD::ROTR, MVT::i32,   Expand);
 
   if (!Subtarget.hasMips64r2())
@@ -391,19 +393,25 @@ MipsTargetLowering::MipsTargetLowering(const MipsTargetMachine &TM,
     setOperationAction(ISD::ATOMIC_STORE,    MVT::i64,   Expand);
   }
 
-  if (!Subtarget.hasMips32r2()) {
+  if (!Subtarget.hasMips32r2Int()) {
     setOperationAction(ISD::SIGN_EXTEND_INREG, MVT::i8,  Expand);
     setOperationAction(ISD::SIGN_EXTEND_INREG, MVT::i16, Expand);
   }
 
   // MIPS16 lacks MIPS32's clz and clo instructions.
-  if (!Subtarget.hasMips32() || Subtarget.inMips16Mode())
+  if (!(Subtarget.hasMips32() || Subtarget.isAllegrex()) ||
+      Subtarget.inMips16Mode())
     setOperationAction(ISD::CTLZ, MVT::i32, Expand);
   if (!Subtarget.hasMips64())
     setOperationAction(ISD::CTLZ, MVT::i64, Expand);
 
-  if (!Subtarget.hasMips32r2())
+  if (!Subtarget.hasMips32r2Int())
     setOperationAction(ISD::BSWAP, MVT::i32, Expand);
+  if (Subtarget.isAllegrex()) {
+    setOperationAction(ISD::BITREVERSE, MVT::i32, Legal);
+    setOperationAction(ISD::SMAX, MVT::i32, Legal);
+    setOperationAction(ISD::SMIN, MVT::i32, Legal);
+  }
   if (!Subtarget.hasMips64r2())
     setOperationAction(ISD::BSWAP, MVT::i64, Expand);
 
@@ -1108,7 +1116,8 @@ static SDValue performSUBCombine(SDNode *N, SelectionDAG &DAG,
                                  const MipsSubtarget &Subtarget) {
   // (sub v0 (mul v1, v2)) => (msub v1, v2, v0)
   if (DCI.isBeforeLegalizeOps()) {
-    if (Subtarget.hasMips32() && !Subtarget.hasMips32r6() &&
+    if ((Subtarget.hasMips32() || Subtarget.isAllegrex()) &&
+        !Subtarget.hasMips32r6() &&
         !Subtarget.inMips16Mode() && N->getValueType(0) == MVT::i64)
       return performMADD_MSUBCombine(N, DAG, Subtarget);
 
@@ -1123,7 +1132,8 @@ static SDValue performADDCombine(SDNode *N, SelectionDAG &DAG,
                                  const MipsSubtarget &Subtarget) {
   // (add v0 (mul v1, v2)) => (madd v1, v2, v0)
   if (DCI.isBeforeLegalizeOps()) {
-    if (Subtarget.hasMips32() && !Subtarget.hasMips32r6() &&
+    if ((Subtarget.hasMips32() || Subtarget.isAllegrex()) &&
+        !Subtarget.hasMips32r6() &&
         !Subtarget.inMips16Mode() && N->getValueType(0) == MVT::i64)
       return performMADD_MSUBCombine(N, DAG, Subtarget);
 
@@ -1287,11 +1297,11 @@ SDValue  MipsTargetLowering::PerformDAGCombine(SDNode *N, DAGCombinerInfo &DCI)
 }
 
 bool MipsTargetLowering::isCheapToSpeculateCttz(Type *Ty) const {
-  return Subtarget.hasMips32();
+  return Subtarget.hasMips32() || Subtarget.isAllegrex();
 }
 
 bool MipsTargetLowering::isCheapToSpeculateCtlz(Type *Ty) const {
-  return Subtarget.hasMips32();
+  return Subtarget.hasMips32() || Subtarget.isAllegrex();
 }
 
 bool MipsTargetLowering::hasBitTest(SDValue X, SDValue Y) const {
@@ -1586,6 +1596,9 @@ MipsTargetLowering::EmitInstrWithCustomInserter(MachineInstr &MI,
   case Mips::DIVU:
   case Mips::MOD:
   case Mips::MODU: {
+    // The Allegrex has no conditional trap.
+    if (Subtarget.isAllegrex())
+      return BB;
     const DivByZeroTrapKind TrapKind = !Subtarget.hasMips2()
                                            ? DivByZeroTrapKind::Break
                                            : DivByZeroTrapKind::Teq;
@@ -1810,12 +1823,12 @@ MachineBasicBlock *MipsTargetLowering::emitSignExtendToI32InReg(
   const TargetInstrInfo *TII = Subtarget.getInstrInfo();
   const DebugLoc &DL = MI.getDebugLoc();
 
-  if (Subtarget.hasMips32r2() && Size == 1) {
+  if (Subtarget.hasMips32r2Int() && Size == 1) {
     BuildMI(BB, DL, TII->get(Mips::SEB), DstReg).addReg(SrcReg);
     return BB;
   }
 
-  if (Subtarget.hasMips32r2() && Size == 2) {
+  if (Subtarget.hasMips32r2Int() && Size == 2) {
     BuildMI(BB, DL, TII->get(Mips::SEH), DstReg).addReg(SrcReg);
     return BB;
   }
@@ -3162,7 +3175,7 @@ SDValue MipsTargetLowering::lowerShiftRightParts(SDValue Op, SelectionDAG &DAG,
   SDValue Ext = DAG.getNode(ISD::SRA, DL, VT, Hi,
                             DAG.getConstant(VT.getSizeInBits() - 1, DL, VT));
 
-  if (!(Subtarget.hasMips4() || Subtarget.hasMips32())) {
+  if (!Subtarget.hasMovzMovn()) {
     // DOUBLE_SELECT_I* branches on the condition being non-zero, so the
     // masked shift amount can be used directly.
     SDVTList VTList = DAG.getVTList(VT, VT);
@@ -5214,7 +5227,8 @@ void MipsTargetLowering::HandleByVal(CCState *State, unsigned &Size,
   unsigned FirstReg = 0;
   unsigned NumRegs = 0;
 
-  if (State->getCallingConv() != CallingConv::Fast) {
+  // The EABI passes these by address; if we still get one, it is on the stack.
+  if (State->getCallingConv() != CallingConv::Fast && !ABI.IsEABI()) {
     unsigned RegSizeInBytes = Subtarget.getGPRSizeInBytes();
     ArrayRef<MCPhysReg> IntArgRegs = ABI.GetByValArgRegs();
     // FIXME: The O32 case actually describes no shadow registers.

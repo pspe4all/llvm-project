@@ -20,7 +20,8 @@ class StringRef;
 
 class MipsABIInfo {
 public:
-  enum class ABI { Unknown, O32, N32, N64, P32 };
+  /// EABI is the 32-bit embedded ABI, with a single-precision FPU.
+  enum class ABI { Unknown, O32, N32, N64, P32, EABI };
 
 protected:
   ABI ThisABI;
@@ -33,6 +34,7 @@ public:
   static MipsABIInfo N32() { return MipsABIInfo(ABI::N32); }
   static MipsABIInfo N64() { return MipsABIInfo(ABI::N64); }
   static MipsABIInfo P32() { return MipsABIInfo(ABI::P32); }
+  static MipsABIInfo EABI() { return MipsABIInfo(ABI::EABI); }
   static MipsABIInfo computeTargetABI(const Triple &TT, StringRef ABIName);
 
   bool IsKnown() const { return ThisABI != ABI::Unknown; }
@@ -40,6 +42,7 @@ public:
   bool IsN32() const { return ThisABI == ABI::N32; }
   bool IsN64() const { return ThisABI == ABI::N64; }
   bool IsP32() const { return ThisABI == ABI::P32; }
+  bool IsEABI() const { return ThisABI == ABI::EABI; }
   ABI GetEnumValue() const { return ThisABI; }
 
   /// Register naming convention for this ABI.

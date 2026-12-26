@@ -143,7 +143,7 @@ static std::string computeM68kDataLayout(const Triple &TT) {
 }
 
 namespace {
-enum class MipsABI { O32, N32, N64, P32 };
+enum class MipsABI { O32, N32, N64, P32, EABI };
 }
 
 // FIXME: This duplicates MipsABIInfo::computeTargetABI, but duplicating this is
@@ -159,6 +159,8 @@ static MipsABI getMipsABI(const Triple &TT, StringRef ABIName) {
     return MipsABI::P32;
   if (ABIName.starts_with("n64"))
     return MipsABI::N64;
+  if (ABIName.starts_with("eabi"))
+    return MipsABI::EABI;
   if (TT.isABIN32())
     return MipsABI::N32;
   assert(ABIName.empty() && "Unknown ABI option for MIPS");
@@ -167,6 +169,8 @@ static MipsABI getMipsABI(const Triple &TT, StringRef ABIName) {
     return MipsABI::P32;
   if (TT.isMIPS64())
     return MipsABI::N64;
+  if (TT.getArchName().starts_with("mipsallegrex"))
+    return MipsABI::EABI;
   return MipsABI::O32;
 }
 
@@ -193,6 +197,13 @@ static std::string computeMipsDataLayout(const Triple &TT, StringRef ABIName) {
     break;
   case MipsABI::P32:
     Ret += "-m:e-p:32:32-i8:8:32-i16:16:32-i64:64-n32-S128";
+    break;
+  case MipsABI::EABI:
+    // The stack is 16-byte aligned for the vector unit of the Allegrex, and no
+    // vector needs more, not even a 4x4 matrix.
+    Ret += "-m:m-p:32:32-i8:8:32-i16:16:32-i64:64-v256:128-v512:128-v1024:128-"
+           "n32-S128";
+    break;
   }
 
   return Ret;
