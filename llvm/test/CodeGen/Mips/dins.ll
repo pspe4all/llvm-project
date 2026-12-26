@@ -309,14 +309,13 @@ define i32 @pr125954(i32 %arg, i1 %c) {
 ; MIPS64R2-LABEL: pr125954:
 ; MIPS64R2:       # %bb.0:
 ; MIPS64R2-NEXT:    sll $1, $4, 0
-; MIPS64R2-NEXT:    addiu $2, $zero, -1
-; MIPS64R2-NEXT:    move $3, $1
-; MIPS64R2-NEXT:    ins $3, $2, 8, 24
+; MIPS64R2-NEXT:    addiu $3, $zero, -1
 ; MIPS64R2-NEXT:    andi $2, $1, 255
-; MIPS64R2-NEXT:    sll $1, $5, 0
-; MIPS64R2-NEXT:    andi $1, $1, 1
+; MIPS64R2-NEXT:    ins $1, $3, 8, 24
+; MIPS64R2-NEXT:    sll $3, $5, 0
+; MIPS64R2-NEXT:    andi $3, $3, 1
 ; MIPS64R2-NEXT:    jr $ra
-; MIPS64R2-NEXT:    movn $2, $3, $1
+; MIPS64R2-NEXT:    movn $2, $1, $3
 ;
 ; MIPS32R2-LABEL: pr125954:
 ; MIPS32R2:       # %bb.0:
@@ -344,14 +343,13 @@ define i32 @pr125954(i32 %arg, i1 %c) {
 ; MIPS64R2N32-LABEL: pr125954:
 ; MIPS64R2N32:       # %bb.0:
 ; MIPS64R2N32-NEXT:    sll $1, $4, 0
-; MIPS64R2N32-NEXT:    addiu $2, $zero, -1
-; MIPS64R2N32-NEXT:    move $3, $1
-; MIPS64R2N32-NEXT:    ins $3, $2, 8, 24
+; MIPS64R2N32-NEXT:    addiu $3, $zero, -1
 ; MIPS64R2N32-NEXT:    andi $2, $1, 255
-; MIPS64R2N32-NEXT:    sll $1, $5, 0
-; MIPS64R2N32-NEXT:    andi $1, $1, 1
+; MIPS64R2N32-NEXT:    ins $1, $3, 8, 24
+; MIPS64R2N32-NEXT:    sll $3, $5, 0
+; MIPS64R2N32-NEXT:    andi $3, $3, 1
 ; MIPS64R2N32-NEXT:    jr $ra
-; MIPS64R2N32-NEXT:    movn $2, $3, $1
+; MIPS64R2N32-NEXT:    movn $2, $1, $3
   %and = and i32 %arg, 255
   %or = or i32 %and, -256
   %sel = select i1 %c, i32 %or, i32 %and

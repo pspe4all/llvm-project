@@ -97,3 +97,28 @@ let AdditionalPredicates = [NotInMicroMips] in {
   def : MipsInstAlias<"mfic $rt", (MFIC GPR32Opnd:$rt, R0), 0>, ISA_ALLEGREX;
   def : MipsInstAlias<"mtic $rt", (MTIC GPR32Opnd:$rt, R0), 0>, ISA_ALLEGREX;
 }
+
+// The clearing of a field that andi cannot do. ins writes over its source: with
+// a mask that is loaded in one instruction, it wins only if the source dies.
+def ClearedFieldPos : SDNodeXForm<imm, [{
+  return CurDAG->getTargetConstant(
+      llvm::countr_zero(~uint32_t(N->getZExtValue())), SDLoc(N), MVT::i32);
+}]>;
+def ClearedFieldSize : SDNodeXForm<imm, [{
+  return CurDAG->getTargetConstant(
+      llvm::popcount(~uint32_t(N->getZExtValue())), SDLoc(N), MVT::i32);
+}]>;
+def and_clears_field : PatFrag<(ops node:$a, node:$m), (and node:$a, node:$m), [{
+  auto *C = dyn_cast<ConstantSDNode>(N->getOperand(1));
+  if (!C)
+    return false;
+  uint32_t Mask = C->getZExtValue();
+  if (Mask <= 0xffff || !isShiftedMask_32(~Mask))
+    return false;
+  bool IsOneInstruction = isInt<16>(int32_t(Mask)) || (Mask & 0xffff) == 0;
+  return !IsOneInstruction || N->getOperand(0).hasOneUse();
+}]>;
+let AdditionalPredicates = [NotInMicroMips], AddedComplexity = 10 in
+def : MipsPat<(and_clears_field GPR32:$a, imm:$m),
+              (INS R0, (ClearedFieldPos imm:$m), (ClearedFieldSize imm:$m),
+                   GPR32:$a)>, ISA_ALLEGREX;

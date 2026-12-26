@@ -1055,12 +1055,10 @@ static SDValue performMADD_MSUBCombine(SDNode *ROOTNode, SelectionDAG &CurDAG,
       ROOTNode->getOperand(1).getOpcode() != ISD::MUL)
     return SDValue();
 
-  // In the case where we have a multiplication as the left operand of
-  // of a subtraction, we can't combine into a MipsISD::MSub node as the
-  // the instruction definition of msub(u) places the multiplication on
-  // on the right.
-  if (ROOTNode->getOpcode() == ISD::SUB &&
-      ROOTNode->getOperand(0).getOpcode() == ISD::MUL)
+  // The instruction definition of msub(u) places the multiplication on the
+  // right. A multiplication on the left can only be the accumulator.
+  bool IsSub = ROOTNode->getOpcode() == ISD::SUB;
+  if (IsSub && ROOTNode->getOperand(1).getOpcode() != ISD::MUL)
     return SDValue();
 
   // We don't handle vector types here.
@@ -1089,13 +1087,9 @@ static SDValue performMADD_MSUBCombine(SDNode *ROOTNode, SelectionDAG &CurDAG,
   if (Subtarget.hasMips64())
     return SDValue();
 
-  SDValue Mult = ROOTNode->getOperand(0).getOpcode() == ISD::MUL
-                     ? ROOTNode->getOperand(0)
-                     : ROOTNode->getOperand(1);
-
-  SDValue AddOperand = ROOTNode->getOperand(0).getOpcode() == ISD::MUL
-                     ? ROOTNode->getOperand(1)
-                     : ROOTNode->getOperand(0);
+  bool MultOnLeft = !IsSub && ROOTNode->getOperand(0).getOpcode() == ISD::MUL;
+  SDValue Mult = ROOTNode->getOperand(MultOnLeft ? 0 : 1);
+  SDValue AddOperand = ROOTNode->getOperand(MultOnLeft ? 1 : 0);
 
   // Transform this to a MADD only if the user of this node is the add.
   // If there are other users of the mul, this function returns here.
@@ -1140,6 +1134,15 @@ static SDValue performMADD_MSUBCombine(SDNode *ROOTNode, SelectionDAG &CurDAG,
   SDValue Combined =
       CurDAG.getNode(ISD::BUILD_PAIR, DL, MVT::i64, ResLo, ResHi);
   return Combined;
+}
+
+// (mtlohi (mflo x), (mfhi x)) => x
+static SDValue performMTLOHICombine(SDNode *N) {
+  SDValue Lo = N->getOperand(0), Hi = N->getOperand(1);
+  if (Lo.getOpcode() == MipsISD::MFLO && Hi.getOpcode() == MipsISD::MFHI &&
+      Lo.getOperand(0) == Hi.getOperand(0))
+    return Lo.getOperand(0);
+  return SDValue();
 }
 
 static SDValue performSUBCombine(SDNode *N, SelectionDAG &DAG,
@@ -1307,6 +1310,8 @@ SDValue  MipsTargetLowering::PerformDAGCombine(SDNode *N, DAGCombinerInfo &DCI)
     return performDivRemCombine(N, DAG, DCI, Subtarget);
   case ISD::SELECT:
     return performSELECTCombine(N, DAG, DCI, Subtarget);
+  case MipsISD::MTLOHI:
+    return performMTLOHICombine(N);
   case MipsISD::CMovFP_F:
   case MipsISD::CMovFP_T:
     return performCMovFPCombine(N, DAG, DCI, Subtarget);

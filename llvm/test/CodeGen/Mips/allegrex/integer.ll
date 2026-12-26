@@ -180,10 +180,6 @@ define i64 @madd_mult(i32 %a, i32 %b, i32 %c, i32 %d) {
 ; CHECK-LABEL: madd_mult:
 ; CHECK:       # %bb.0:
 ; CHECK-NEXT:    mult $6, $7
-; CHECK-NEXT:    mfhi $1
-; CHECK-NEXT:    mflo $2
-; CHECK-NEXT:    mtlo $2
-; CHECK-NEXT:    mthi $1
 ; CHECK-NEXT:    madd $4, $5
 ; CHECK-NEXT:    mflo $2
 ; CHECK-NEXT:    jr $ra
@@ -200,17 +196,11 @@ define i64 @madd_mult(i32 %a, i32 %b, i32 %c, i32 %d) {
 define i64 @msub_mult(i32 %a, i32 %b, i32 %c, i32 %d) {
 ; CHECK-LABEL: msub_mult:
 ; CHECK:       # %bb.0:
-; CHECK-NEXT:    mult $6, $7
-; CHECK-NEXT:    mfhi $1
-; CHECK-NEXT:    mflo $2
 ; CHECK-NEXT:    mult $4, $5
-; CHECK-NEXT:    mfhi $3
-; CHECK-NEXT:    mflo $4
-; CHECK-NEXT:    sltu $5, $4, $2
-; CHECK-NEXT:    subu $1, $3, $1
-; CHECK-NEXT:    subu $3, $1, $5
+; CHECK-NEXT:    msub $6, $7
+; CHECK-NEXT:    mflo $2
 ; CHECK-NEXT:    jr $ra
-; CHECK-NEXT:    subu $2, $4, $2
+; CHECK-NEXT:    mfhi $3
   %a1 = sext i32 %a to i64
   %b1 = sext i32 %b to i64
   %c1 = sext i32 %c to i64
@@ -223,20 +213,18 @@ define i64 @msub_mult(i32 %a, i32 %b, i32 %c, i32 %d) {
 define i32 @clear_field(i32 %a) {
 ; CHECK-LABEL: clear_field:
 ; CHECK:       # %bb.0:
-; CHECK-NEXT:    lui $1, 65535
-; CHECK-NEXT:    ori $1, $1, 255
+; CHECK-NEXT:    move $2, $4
 ; CHECK-NEXT:    jr $ra
-; CHECK-NEXT:    and $2, $4, $1
+; CHECK-NEXT:    ins $2, $zero, 8, 8
   %r = and i32 %a, -65281
   ret i32 %r
 }
 define i32 @clear_low_bits(i32 %a) {
 ; CHECK-LABEL: clear_low_bits:
 ; CHECK:       # %bb.0:
-; CHECK-NEXT:    addiu $1, $4, 7
-; CHECK-NEXT:    addiu $2, $zero, -8
+; CHECK-NEXT:    addiu $2, $4, 7
 ; CHECK-NEXT:    jr $ra
-; CHECK-NEXT:    and $2, $1, $2
+; CHECK-NEXT:    ins $2, $zero, 0, 3
   %b = add i32 %a, 7
   %r = and i32 %b, -8
   ret i32 %r
@@ -281,9 +269,8 @@ define i32 @insert_field(i32 %a, i32 %b) {
 ; CHECK-LABEL: insert_field:
 ; CHECK:       # %bb.0:
 ; CHECK-NEXT:    move $2, $4
-; CHECK-NEXT:    ins $2, $5, 4, 8
 ; CHECK-NEXT:    jr $ra
-; CHECK-NEXT:    nop
+; CHECK-NEXT:    ins $2, $5, 4, 8
   %x = and i32 %a, -4081
   %y = shl i32 %b, 4
   %z = and i32 %y, 4080
@@ -293,11 +280,10 @@ define i32 @insert_field(i32 %a, i32 %b) {
 define i32 @insert_low_field(i32 %a, i32 %b) {
 ; CHECK-LABEL: insert_low_field:
 ; CHECK:       # %bb.0:
-; CHECK-NEXT:    addiu $1, $zero, -256
-; CHECK-NEXT:    and $1, $4, $1
-; CHECK-NEXT:    andi $2, $5, 255
+; CHECK-NEXT:    ins $4, $zero, 0, 8
+; CHECK-NEXT:    andi $1, $5, 255
 ; CHECK-NEXT:    jr $ra
-; CHECK-NEXT:    or $2, $2, $1
+; CHECK-NEXT:    or $2, $1, $4
   %x = and i32 %a, -256
   %z = and i32 %b, 255
   %r = or disjoint i32 %z, %x
@@ -308,11 +294,9 @@ define i32 @insert_same_place(i32 %a, i32 %b) {
 ; CHECK:       # %bb.0:
 ; CHECK-NEXT:    lui $1, 255
 ; CHECK-NEXT:    and $1, $5, $1
-; CHECK-NEXT:    lui $2, 65280
-; CHECK-NEXT:    ori $2, $2, 65535
-; CHECK-NEXT:    and $2, $4, $2
+; CHECK-NEXT:    ins $4, $zero, 16, 8
 ; CHECK-NEXT:    jr $ra
-; CHECK-NEXT:    or $2, $1, $2
+; CHECK-NEXT:    or $2, $1, $4
   %x = and i32 %a, -16711681
   %z = and i32 %b, 16711680
   %r = or disjoint i32 %z, %x
@@ -321,11 +305,10 @@ define i32 @insert_same_place(i32 %a, i32 %b) {
 define i32 @insert_high_half(i32 %a, i32 %b) {
 ; CHECK-LABEL: insert_high_half:
 ; CHECK:       # %bb.0:
-; CHECK-NEXT:    lui $1, 65535
-; CHECK-NEXT:    and $1, $5, $1
-; CHECK-NEXT:    srl $2, $4, 16
+; CHECK-NEXT:    srl $1, $4, 16
+; CHECK-NEXT:    ins $5, $zero, 0, 16
 ; CHECK-NEXT:    jr $ra
-; CHECK-NEXT:    or $2, $1, $2
+; CHECK-NEXT:    or $2, $5, $1
   %x = lshr i32 %a, 16
   %z = and i32 %b, -65536
   %r = or disjoint i32 %z, %x
@@ -393,12 +376,11 @@ define i32 @insert_over_unknown_bits(i32 %a, i32 %b) {
 define i32 @insert_over_some_bits(i32 %a, i32 %b) {
 ; CHECK-LABEL: insert_over_some_bits:
 ; CHECK:       # %bb.0:
-; CHECK-NEXT:    addiu $1, $zero, -4065
-; CHECK-NEXT:    and $1, $4, $1
-; CHECK-NEXT:    sll $2, $5, 4
-; CHECK-NEXT:    andi $2, $2, 4080
+; CHECK-NEXT:    ins $4, $zero, 5, 7
+; CHECK-NEXT:    sll $1, $5, 4
+; CHECK-NEXT:    andi $1, $1, 4080
 ; CHECK-NEXT:    jr $ra
-; CHECK-NEXT:    or $2, $2, $1
+; CHECK-NEXT:    or $2, $1, $4
   %x = and i32 %a, -4065
   %y = shl i32 %b, 4
   %z = and i32 %y, 4080
