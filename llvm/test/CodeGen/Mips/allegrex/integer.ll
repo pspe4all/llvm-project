@@ -280,10 +280,9 @@ define i32 @insert_field(i32 %a, i32 %b) {
 define i32 @insert_low_field(i32 %a, i32 %b) {
 ; CHECK-LABEL: insert_low_field:
 ; CHECK:       # %bb.0:
-; CHECK-NEXT:    ins $4, $zero, 0, 8
-; CHECK-NEXT:    andi $1, $5, 255
+; CHECK-NEXT:    move $2, $4
 ; CHECK-NEXT:    jr $ra
-; CHECK-NEXT:    or $2, $1, $4
+; CHECK-NEXT:    ins $2, $5, 0, 8
   %x = and i32 %a, -256
   %z = and i32 %b, 255
   %r = or disjoint i32 %z, %x
@@ -292,11 +291,10 @@ define i32 @insert_low_field(i32 %a, i32 %b) {
 define i32 @insert_same_place(i32 %a, i32 %b) {
 ; CHECK-LABEL: insert_same_place:
 ; CHECK:       # %bb.0:
-; CHECK-NEXT:    lui $1, 255
-; CHECK-NEXT:    and $1, $5, $1
-; CHECK-NEXT:    ins $4, $zero, 16, 8
+; CHECK-NEXT:    move $2, $4
+; CHECK-NEXT:    srl $1, $5, 16
 ; CHECK-NEXT:    jr $ra
-; CHECK-NEXT:    or $2, $1, $4
+; CHECK-NEXT:    ins $2, $1, 16, 8
   %x = and i32 %a, -16711681
   %z = and i32 %b, 16711680
   %r = or disjoint i32 %z, %x
@@ -305,10 +303,10 @@ define i32 @insert_same_place(i32 %a, i32 %b) {
 define i32 @insert_high_half(i32 %a, i32 %b) {
 ; CHECK-LABEL: insert_high_half:
 ; CHECK:       # %bb.0:
+; CHECK-NEXT:    move $2, $5
 ; CHECK-NEXT:    srl $1, $4, 16
-; CHECK-NEXT:    ins $5, $zero, 0, 16
 ; CHECK-NEXT:    jr $ra
-; CHECK-NEXT:    or $2, $5, $1
+; CHECK-NEXT:    ins $2, $1, 0, 16
   %x = lshr i32 %a, 16
   %z = and i32 %b, -65536
   %r = or disjoint i32 %z, %x
@@ -317,17 +315,11 @@ define i32 @insert_high_half(i32 %a, i32 %b) {
 define i32 @color_8888(i32 %r, i32 %g, i32 %b, i32 %a) {
 ; CHECK-LABEL: color_8888:
 ; CHECK:       # %bb.0:
-; CHECK-NEXT:    sll $1, $6, 16
-; CHECK-NEXT:    lui $2, 255
-; CHECK-NEXT:    and $1, $1, $2
-; CHECK-NEXT:    andi $2, $4, 255
-; CHECK-NEXT:    sll $3, $5, 8
-; CHECK-NEXT:    andi $3, $3, 65280
-; CHECK-NEXT:    or $2, $3, $2
-; CHECK-NEXT:    or $1, $2, $1
-; CHECK-NEXT:    sll $2, $7, 24
+; CHECK-NEXT:    move $2, $4
+; CHECK-NEXT:    ins $2, $5, 8, 8
+; CHECK-NEXT:    ins $2, $6, 16, 8
 ; CHECK-NEXT:    jr $ra
-; CHECK-NEXT:    or $2, $1, $2
+; CHECK-NEXT:    ins $2, $7, 24, 8
   %r1 = and i32 %r, 255
   %g1 = shl i32 %g, 8
   %g2 = and i32 %g1, 65280
@@ -342,14 +334,12 @@ define i32 @color_8888(i32 %r, i32 %g, i32 %b, i32 %a) {
 define i32 @color_565(i32 %c) {
 ; CHECK-LABEL: color_565:
 ; CHECK:       # %bb.0:
-; CHECK-NEXT:    ext $1, $4, 3, 5
-; CHECK-NEXT:    srl $2, $4, 5
-; CHECK-NEXT:    andi $2, $2, 2016
-; CHECK-NEXT:    or $1, $2, $1
-; CHECK-NEXT:    srl $2, $4, 8
-; CHECK-NEXT:    andi $2, $2, 63488
+; CHECK-NEXT:    ext $2, $4, 3, 5
+; CHECK-NEXT:    srl $1, $4, 10
+; CHECK-NEXT:    ins $2, $1, 5, 6
+; CHECK-NEXT:    srl $1, $4, 19
 ; CHECK-NEXT:    jr $ra
-; CHECK-NEXT:    or $2, $1, $2
+; CHECK-NEXT:    ins $2, $1, 11, 5
   %r1 = lshr i32 %c, 3
   %r2 = and i32 %r1, 31
   %g1 = lshr i32 %c, 5
