@@ -800,6 +800,36 @@ static void setAliasRegs(MachineFunction &MF, BitVector &SavedRegs,
     SavedRegs.set(*AI);
 }
 
+// Shrink-wrapping calls determineCalleeSaves, which expands the spills and the
+// copies of accumulators with virtual registers. Only the insertion of the
+// prologue can cope with these, and it would no longer know that it needs an
+// emergency spill slot.
+bool MipsSEFrameLowering::enableShrinkWrapping(
+    const MachineFunction &MF) const {
+  for (const MachineBasicBlock &MBB : MF)
+    for (const MachineInstr &MI : MBB)
+      switch (MI.getOpcode()) {
+      case Mips::LOAD_CCOND_DSP:
+      case Mips::STORE_CCOND_DSP:
+      case Mips::LOAD_ACC64:
+      case Mips::LOAD_ACC64DSP:
+      case Mips::LOAD_ACC128:
+      case Mips::STORE_ACC64:
+      case Mips::STORE_ACC64DSP:
+      case Mips::STORE_ACC128:
+        return false;
+      case TargetOpcode::COPY: {
+        Register Src = MI.getOperand(1).getReg();
+        if (Mips::ACC64RegClass.contains(Src) ||
+            Mips::ACC64DSPRegClass.contains(Src) ||
+            Mips::ACC128RegClass.contains(Src))
+          return false;
+        break;
+      }
+      }
+  return MipsFrameLowering::enableShrinkWrapping(MF);
+}
+
 void MipsSEFrameLowering::determineCalleeSaves(MachineFunction &MF,
                                                BitVector &SavedRegs,
                                                RegScavenger *RS) const {
