@@ -681,6 +681,10 @@ static SDValue performCMovFPCombine(SDNode *N, SelectionDAG &DAG,
   if (!FalseC || FalseC->getZExtValue())
     return SDValue();
 
+  // The same value both ways: swapping two zeros would never end.
+  if (ValueIfTrue == ValueIfFalse)
+    return ValueIfFalse;
+
   // Since RHS (False) is 0, we swap the order of the True/False operands
   // (obviously also inverting the condition) so that we can
   // take advantage of conditional moves using the $0 register.
