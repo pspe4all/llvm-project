@@ -21,7 +21,7 @@ def MipsP5600Model : SchedMachineModel {
                                          InMicroMips, InMips16Mode,
                                          HasCnMips, HasCnMipsP,
                                          HasDSP, HasDSPR2, HasMips3D, HasMT,
-                                         HasCRC, IsAllegrex];
+                                         HasCRC, IsAllegrex, HasVFPU];
 }
 
 let SchedModel = MipsP5600Model in {

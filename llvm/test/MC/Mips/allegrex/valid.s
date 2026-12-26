@@ -1,6 +1,6 @@
 # RUN: llvm-mc %s -triple=mipsallegrexel-sony-psp -show-encoding | FileCheck %s
 # RUN: llvm-mc %s -triple=mipsallegrexel-sony-psp -filetype=obj -o %t
-# RUN: llvm-objdump -d --no-show-raw-insn --mcpu=allegrex %t | FileCheck %s --check-prefix=DIS
+# RUN: llvm-objdump -d --no-show-raw-insn --no-print-imm-hex --mcpu=allegrex %t | FileCheck %s --check-prefix=DIS
 # RUN: llvm-readobj -h %t | FileCheck %s --check-prefix=ELF
 
 # ELF: EF_MIPS_ABI_EABI32

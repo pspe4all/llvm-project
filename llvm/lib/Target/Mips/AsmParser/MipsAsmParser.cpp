@@ -8,6 +8,8 @@
 
 #include "MCTargetDesc/MipsABIFlagsSection.h"
 #include "MCTargetDesc/MipsABIInfo.h"
+#include "MCTargetDesc/MipsInstPrinter.h"
+#include "MCTargetDesc/MipsVFPU.h"
 #include "MCTargetDesc/MipsBaseInfo.h"
 #include "MCTargetDesc/MipsMCAsmInfo.h"
 #include "MCTargetDesc/MipsMCTargetDesc.h"
@@ -22,6 +24,7 @@
 #include "llvm/MC/MCContext.h"
 #include "llvm/MC/MCExpr.h"
 #include "llvm/MC/MCInst.h"
+#include "llvm/MC/MCInstBuilder.h"
 #include "llvm/MC/MCInstrDesc.h"
 #include "llvm/MC/MCInstrInfo.h"
 #include "llvm/MC/MCObjectFileInfo.h"
@@ -205,6 +208,24 @@ class MipsAsmParser : public MCTargetAsmParser {
   ParseStatus parseImm(OperandVector &Operands);
   ParseStatus parseJumpTarget(OperandVector &Operands);
   ParseStatus parseInvNum(OperandVector &Operands);
+  ParseStatus parseVFPURegister(OperandVector &Operands);
+  ParseStatus parseVFPUCondition(OperandVector &Operands);
+  ParseStatus parseVFPUConstant(OperandVector &Operands);
+  ParseStatus parseVFPURotation(OperandVector &Operands);
+  ParseStatus parseVFPUSourcePrefix(OperandVector &Operands);
+  ParseStatus parseVFPUTargetPrefix(OperandVector &Operands);
+  ParseStatus parseVFPUHalf(OperandVector &Operands);
+  ParseStatus parseVFPUControl(OperandVector &Operands);
+  ParseStatus parseVFPUName(OperandVector &Operands,
+                            ArrayRef<StringLiteral> Names);
+  /// The text between square brackets, cut at the commas
+  bool parseVFPUBrackets(SmallVectorImpl<std::string> &Parts);
+  bool parseVFPUSource(unsigned &Prefix);
+  bool parseVFPUTarget(unsigned &Prefix);
+
+  /// The prefixes written after the registers of the instruction being parsed:
+  /// of the first source, of the second, of the target
+  std::optional<unsigned> VFPUPrefixes[3];
   ParseStatus parseRegisterList(OperandVector &Operands);
   const MCExpr *parseRelocExpr();
 
@@ -791,6 +812,7 @@ private:
     k_RegisterIndex, /// A register index in one or more RegKind.
     k_Token,         /// A simple token
     k_RegList,       /// A physical register list
+    k_VFPURegister,  /// A VFPU register, whose size may not be known yet
   } Kind;
 
 public:
@@ -805,6 +827,7 @@ public:
       delete RegList.List;
       break;
     case k_Immediate:
+    case k_VFPURegister:
     case k_RegisterIndex:
     case k_Token:
       break;
@@ -1419,6 +1442,28 @@ public:
 
   bool isRegList() const { return Kind == k_RegList; }
 
+  /// The register of a class that has this name, or 0. "C000" may be of any
+  /// size, "C000.q" is a quad.
+  template <unsigned ClassID> MCRegister getVFPUReg() const {
+    StringRef Name(Tok.Data, Tok.Length);
+    const MCRegisterInfo &RI = *AsmParser.getContext().getRegisterInfo();
+    for (MCPhysReg Reg : RI.getRegClass(ClassID)) {
+      StringRef Full = MipsInstPrinter::getRegisterName(Reg);
+      if (Full.equals_insensitive(Name) ||
+          Full.split('.').first.equals_insensitive(Name))
+        return Reg;
+    }
+    return MCRegister();
+  }
+  template <unsigned ClassID> bool isVFPUReg() const {
+    return Kind == k_VFPURegister && getVFPUReg<ClassID>();
+  }
+  template <unsigned ClassID>
+  void addVFPURegOperands(MCInst &Inst, unsigned N) const {
+    assert(N == 1 && "Invalid number of operands!");
+    Inst.addOperand(MCOperand::createReg(getVFPUReg<ClassID>()));
+  }
+
   StringRef getToken() const {
     assert(Kind == k_Token && "Invalid access!");
     return StringRef(Tok.Data, Tok.Length);
@@ -1473,6 +1518,14 @@ public:
     Op->Tok.Length = Str.size();
     Op->StartLoc = S;
     Op->EndLoc = S;
+    return Op;
+  }
+
+  static std::unique_ptr<MipsOperand>
+  createVFPURegister(StringRef Name, SMLoc S, SMLoc E, MipsAsmParser &Parser) {
+    auto Op = CreateToken(Name, S, Parser);
+    Op->Kind = k_VFPURegister;
+    Op->EndLoc = E;
     return Op;
   }
 
@@ -1695,6 +1748,9 @@ public:
       break;
     case k_Token:
       OS << getToken();
+      break;
+    case k_VFPURegister:
+      OS << StringRef(Tok.Data, Tok.Length);
       break;
     case k_RegList:
       OS << "RegList< ";
@@ -5931,6 +5987,16 @@ bool MipsAsmParser::matchAndEmitInstruction(SMLoc IDLoc, unsigned &Opcode,
 
   switch (MatchResult) {
   case Match_Success:
+    // The prefixes written with the registers are instructions of their own.
+    for (auto [Prefix, PrefixOpcode] :
+         zip_equal(VFPUPrefixes, ArrayRef<unsigned>{Mips::VPFXS, Mips::VPFXT,
+                                                    Mips::VPFXD}))
+      if (Prefix) {
+        MCInst PrefixInst = MCInstBuilder(PrefixOpcode).addImm(*Prefix);
+        PrefixInst.setLoc(IDLoc);
+        if (processInstruction(PrefixInst, IDLoc, Out, STI))
+          return true;
+      }
     if (processInstruction(Inst, IDLoc, Out, STI))
       return true;
     return false;
@@ -6084,6 +6150,9 @@ bool MipsAsmParser::matchAndEmitInstruction(SMLoc IDLoc, unsigned &Opcode,
   case Match_MemSImm10Lsl1:
     return Error(RefineErrorLoc(IDLoc, Operands, ErrorInfo),
                  "expected memory with 11-bit signed offset and multiple of 2");
+  case Match_MemSImm14Lsl2:
+    return Error(RefineErrorLoc(IDLoc, Operands, ErrorInfo),
+                 "expected memory with 16-bit signed offset and multiple of 4");
   case Match_MemSImm10Lsl2:
     return Error(RefineErrorLoc(IDLoc, Operands, ErrorInfo),
                  "expected memory with 12-bit signed offset and multiple of 4");
@@ -6396,6 +6465,15 @@ const MCExpr *MipsAsmParser::parseRelocExpr() {
 bool MipsAsmParser::parseOperand(OperandVector &Operands, StringRef Mnemonic) {
   MCAsmParser &Parser = getParser();
   LLVM_DEBUG(dbgs() << "parseOperand\n");
+
+  // The last word of "sv.q C000, 0($4), wb"
+  if (Mnemonic == "sv.q" && Parser.getTok().is(AsmToken::Identifier) &&
+      Parser.getTok().getString() == "wb") {
+    Operands.push_back(
+        MipsOperand::CreateToken("wb", Parser.getTok().getLoc(), *this));
+    Parser.Lex();
+    return false;
+  }
 
   // Check if the current operand has a custom associated parser, if so, try to
   // custom parse the operand, or fallback to the general approach.
@@ -6805,6 +6883,268 @@ ParseStatus MipsAsmParser::parseJumpTarget(OperandVector &Operands) {
   return ParseStatus::Success;
 }
 
+/// A VFPU register: a letter, then the matrix, the column and the row, then
+/// maybe the size and what a prefix must do to it. C010, C010.q, C010[y,x,-z,w]
+ParseStatus MipsAsmParser::parseVFPURegister(OperandVector &Operands) {
+  MCAsmParser &Parser = getParser();
+  const AsmToken &Tok = Parser.getTok();
+  if (Tok.isNot(AsmToken::Identifier))
+    return ParseStatus::NoMatch;
+  StringRef Name = Tok.getString();
+  StringRef Number = Name.split('.').first.drop_front();
+  if (!StringRef("SCRMEscrme").contains(Name.front()) || Number.size() != 3 ||
+      Number[0] < '0' || Number[0] > '7' || Number[1] < '0' ||
+      Number[1] > '3' || Number[2] < '0' || Number[2] > '3')
+    return ParseStatus::NoMatch;
+  SMLoc S = Tok.getLoc(), E = Tok.getEndLoc();
+  Operands.push_back(MipsOperand::createVFPURegister(Name, S, E, *this));
+  Parser.Lex();
+
+  if (getLexer().isNot(AsmToken::LBrac))
+    return ParseStatus::Success;
+  // vcmp has its condition in place of the target.
+  StringRef Mnemonic =
+      static_cast<MipsOperand &>(*Operands.front()).getToken();
+  if (Operands.size() == 2 && !Mnemonic.starts_with("vrnds")) {
+    unsigned Prefix;
+    if (parseVFPUTarget(Prefix))
+      return ParseStatus::Failure;
+    VFPUPrefixes[2] = Prefix;
+    return ParseStatus::Success;
+  }
+  unsigned Prefix;
+  if (parseVFPUSource(Prefix))
+    return ParseStatus::Failure;
+  VFPUPrefixes[Operands.size() == 4 ? 1 : 0] = Prefix;
+  return ParseStatus::Success;
+}
+
+bool MipsAsmParser::parseVFPUBrackets(SmallVectorImpl<std::string> &Parts) {
+  MCAsmParser &Parser = getParser();
+  const char *Start = Parser.getTok().getEndLoc().getPointer();
+  Parser.Lex(); // Eat the bracket.
+  while (getLexer().isNot(AsmToken::RBrac)) {
+    if (getLexer().is(AsmToken::EndOfStatement) ||
+        getLexer().is(AsmToken::Eof))
+      return Error(Parser.getTok().getLoc(), "expected ']'");
+    Parser.Lex();
+  }
+  StringRef Text(Start, Parser.getTok().getLoc().getPointer() - Start);
+  Parser.Lex();
+  for (StringRef Part : split(Text, ',')) {
+    std::string &Clean = Parts.emplace_back();
+    for (char C : Part)
+      if (!isSpace(C))
+        Clean += toLower(C);
+  }
+  return false;
+}
+
+bool MipsAsmParser::parseVFPUSource(unsigned &Prefix) {
+  SMLoc Loc = getLexer().getLoc();
+  SmallVector<std::string, 4> Parts;
+  if (parseVFPUBrackets(Parts))
+    return true;
+  if (Parts.size() > 4)
+    return Error(Loc, "a prefix has at most 4 parts");
+  Prefix = MipsVFPU::NoSourcePrefix;
+  for (auto [I, Part] : enumerate(Parts)) {
+    StringRef P = Part;
+    unsigned Place = I;
+    bool Abs = false, Constant = false;
+    bool Negative = P.consume_front("-");
+    if (P.size() == 3 && P.front() == '|' && P.back() == '|') {
+      Abs = true;
+      P = P.slice(1, 2);
+    }
+    if (P.empty() && !Negative)
+      continue;
+    if (P.size() == 1 && MipsVFPU::PrefixPlaces.contains(P[0])) {
+      Place = MipsVFPU::PrefixPlaces.find(P[0]);
+    } else {
+      const auto *Found = find(MipsVFPU::PrefixConstants, P);
+      if (Abs || Found == std::end(MipsVFPU::PrefixConstants))
+        return Error(Loc, "invalid part '" + Part + "' in a source prefix");
+      unsigned Index = Found - std::begin(MipsVFPU::PrefixConstants);
+      Place = Index & 3;
+      Abs = Index & 4;
+      Constant = true;
+    }
+    Prefix &= ~(3u << 2 * I);
+    Prefix |= Place << 2 * I | Abs << (8 + I) | Constant << (12 + I) |
+              Negative << (16 + I);
+  }
+  return false;
+}
+
+bool MipsAsmParser::parseVFPUTarget(unsigned &Prefix) {
+  SMLoc Loc = getLexer().getLoc();
+  SmallVector<std::string, 4> Parts;
+  if (parseVFPUBrackets(Parts))
+    return true;
+  if (Parts.size() > 4)
+    return Error(Loc, "a prefix has at most 4 parts");
+  Prefix = MipsVFPU::NoTargetPrefix;
+  for (auto [I, Part] : enumerate(Parts)) {
+    StringRef P = Part;
+    if (P.consume_back("m"))
+      Prefix |= 1u << (8 + I);
+    if (P.empty())
+      continue;
+    if (P == "0:1")
+      Prefix |= 1u << 2 * I;
+    else if (P == "-1:1")
+      Prefix |= 3u << 2 * I;
+    else
+      return Error(Loc, "invalid part '" + Part + "' in a target prefix");
+  }
+  return false;
+}
+
+ParseStatus MipsAsmParser::parseVFPUSourcePrefix(OperandVector &Operands) {
+  if (getLexer().isNot(AsmToken::LBrac))
+    return ParseStatus::NoMatch;
+  SMLoc S = getLexer().getLoc();
+  unsigned Prefix;
+  if (parseVFPUSource(Prefix))
+    return ParseStatus::Failure;
+  Operands.push_back(MipsOperand::CreateImm(
+      MCConstantExpr::create(Prefix, getContext()), S, S, *this));
+  return ParseStatus::Success;
+}
+
+ParseStatus MipsAsmParser::parseVFPUTargetPrefix(OperandVector &Operands) {
+  if (getLexer().isNot(AsmToken::LBrac))
+    return ParseStatus::NoMatch;
+  SMLoc S = getLexer().getLoc();
+  unsigned Prefix;
+  if (parseVFPUTarget(Prefix))
+    return ParseStatus::Failure;
+  Operands.push_back(MipsOperand::CreateImm(
+      MCConstantExpr::create(Prefix, getContext()), S, S, *this));
+  return ParseStatus::Success;
+}
+
+/// Where the cosine and the sine go: [c,s,0,0]. A sine everywhere else is
+/// [c,s,s,s].
+ParseStatus MipsAsmParser::parseVFPURotation(OperandVector &Operands) {
+  if (getLexer().isNot(AsmToken::LBrac))
+    return ParseStatus::NoMatch;
+  SMLoc S = getLexer().getLoc();
+  SmallVector<std::string, 4> Parts;
+  if (parseVFPUBrackets(Parts))
+    return ParseStatus::Failure;
+  unsigned Cos = 0, Sin = 0, CosCount = 0, SinCount = 0, NegCount = 0;
+  for (auto [I, Part] : enumerate(Parts)) {
+    if (Part == "c") {
+      Cos = I;
+      ++CosCount;
+    } else if (Part == "s" || Part == "-s") {
+      Sin = I;
+      ++SinCount;
+      NegCount += Part == "-s";
+    } else if (Part != "0") {
+      return Error(S, "invalid part '" + Part + "' in a rotation");
+    }
+  }
+  bool Everywhere = SinCount == Parts.size() - 1 && SinCount > 1;
+  if (Parts.size() < 2 || Parts.size() > 4 || CosCount != 1 ||
+      (SinCount != 1 && !Everywhere) || (NegCount && NegCount != SinCount))
+    return Error(S, "a rotation has one cosine, and one sine or only sines");
+  if (Everywhere)
+    Sin = Cos;
+  unsigned Imm = Cos | Sin << 2 | (NegCount ? 16 : 0);
+  Operands.push_back(MipsOperand::CreateImm(
+      MCConstantExpr::create(Imm, getContext()), S, S, *this));
+  return ParseStatus::Success;
+}
+
+ParseStatus MipsAsmParser::parseVFPUName(OperandVector &Operands,
+                                         ArrayRef<StringLiteral> Names) {
+  const AsmToken &Tok = getParser().getTok();
+  if (Tok.isNot(AsmToken::Identifier))
+    return ParseStatus::NoMatch;
+  for (auto [I, Name] : enumerate(Names))
+    if (!Name.empty() && Tok.getString().equals_insensitive(Name)) {
+      Operands.push_back(MipsOperand::CreateImm(
+          MCConstantExpr::create(I, getContext()), Tok.getLoc(),
+          Tok.getEndLoc(), *this));
+      getParser().Lex();
+      return ParseStatus::Success;
+    }
+  return ParseStatus::NoMatch;
+}
+
+ParseStatus MipsAsmParser::parseVFPUCondition(OperandVector &Operands) {
+  return parseVFPUName(Operands, MipsVFPU::ConditionNames);
+}
+
+ParseStatus MipsAsmParser::parseVFPUConstant(OperandVector &Operands) {
+  return parseVFPUName(Operands, MipsVFPU::ConstantNames);
+}
+
+/// A control register: VFPU_CC or $131
+ParseStatus MipsAsmParser::parseVFPUControl(OperandVector &Operands) {
+  MCAsmParser &Parser = getParser();
+  if (getLexer().isNot(AsmToken::Dollar))
+    return parseVFPUName(Operands, MipsVFPU::ControlNames);
+  AsmToken Number = getLexer().peekTok();
+  if (Number.isNot(AsmToken::Integer) || Number.getIntVal() < 128 ||
+      Number.getIntVal() > 255)
+    return ParseStatus::NoMatch;
+  SMLoc S = Parser.getTok().getLoc();
+  Parser.Lex();
+  Parser.Lex();
+  Operands.push_back(MipsOperand::CreateImm(
+      MCConstantExpr::create(Number.getIntVal() - 128, getContext()), S,
+      Number.getEndLoc(), *this));
+  return ParseStatus::Success;
+}
+
+/// A half float: a number, or its bits in hexadecimal
+ParseStatus MipsAsmParser::parseVFPUHalf(OperandVector &Operands) {
+  MCAsmParser &Parser = getParser();
+  SMLoc S = Parser.getTok().getLoc();
+  bool Negative = parseOptionalToken(AsmToken::Minus);
+  AsmToken Tok = Parser.getTok();
+  if (Tok.isNot(AsmToken::Integer) && Tok.isNot(AsmToken::Real) &&
+      Tok.isNot(AsmToken::Identifier))
+    return Negative ? ParseStatus::Failure : ParseStatus::NoMatch;
+  StringRef Text = Tok.getString();
+  APInt Bits(16, 0);
+  if (Text.starts_with_insensitive("0x")) {
+    if (Negative || !isUInt<16>(Tok.getIntVal()))
+      return Error(S, "expected 16 bits");
+    Bits = APInt(16, Tok.getIntVal());
+  } else {
+    APFloat Value(APFloat::IEEEhalf());
+    if (Text.equals_insensitive("inf")) {
+      Value = APFloat::getInf(APFloat::IEEEhalf());
+    } else if (Text.equals_insensitive("nan")) {
+      Value = APFloat::getNaN(APFloat::IEEEhalf());
+    } else if (Tok.is(AsmToken::Identifier)) {
+      return Negative ? ParseStatus::Failure : ParseStatus::NoMatch;
+    } else {
+      auto Status =
+          Value.convertFromString(Text, APFloat::rmNearestTiesToEven);
+      if (!Status) {
+        consumeError(Status.takeError());
+        return Error(S, "invalid number");
+      }
+      if (*Status & APFloat::opOverflow)
+        return Error(S, "number too large for 16 bits");
+    }
+    if (Negative)
+      Value.changeSign();
+    Bits = Value.bitcastToAPInt();
+  }
+  Parser.Lex();
+  Operands.push_back(MipsOperand::CreateImm(
+      MCConstantExpr::create(Bits.getZExtValue(), getContext()), S,
+      Tok.getEndLoc(), *this));
+  return ParseStatus::Success;
+}
+
 ParseStatus MipsAsmParser::parseInvNum(OperandVector &Operands) {
   MCAsmParser &Parser = getParser();
   const MCExpr *IdVal;
@@ -6981,6 +7321,8 @@ bool MipsAsmParser::parseInstruction(ParseInstructionInfo &Info, StringRef Name,
                                      SMLoc NameLoc, OperandVector &Operands) {
   MCAsmParser &Parser = getParser();
   LLVM_DEBUG(dbgs() << "parseInstruction\n");
+  for (std::optional<unsigned> &Prefix : VFPUPrefixes)
+    Prefix.reset();
 
   // We have reached first instruction, module directive are now forbidden.
   getTargetStreamer().forbidModuleDirective();

@@ -1910,6 +1910,79 @@ static DecodeStatus DecodeFIXMEInstruction(MCInst &Inst, unsigned Insn,
   return MCDisassembler::Fail;
 }
 
+// The registers of the VFPU, by their encoding of 7 bits
+static DecodeStatus decodeVFPURegister(MCInst &Inst, unsigned ClassID,
+                                       unsigned Encoding,
+                                       const MCDisassembler *Decoder) {
+  const MCRegisterInfo &RI = *Decoder->getContext().getRegisterInfo();
+  for (MCPhysReg Reg : RI.getRegClass(ClassID))
+    if (RI.getEncodingValue(Reg) == Encoding) {
+      Inst.addOperand(MCOperand::createReg(Reg));
+      return MCDisassembler::Success;
+    }
+  return MCDisassembler::Fail;
+}
+static DecodeStatus DecodeVFPR_SRegisterClass(MCInst &Inst, unsigned Encoding,
+                                             uint64_t Address,
+                                             const MCDisassembler *Decoder) {
+  return decodeVFPURegister(Inst, Mips::VFPR_SRegClassID, Encoding, Decoder);
+}
+static DecodeStatus DecodeVFPR_PRegisterClass(MCInst &Inst, unsigned Encoding,
+                                             uint64_t Address,
+                                             const MCDisassembler *Decoder) {
+  return decodeVFPURegister(Inst, Mips::VFPR_PRegClassID, Encoding, Decoder);
+}
+static DecodeStatus DecodeVFPR_TRegisterClass(MCInst &Inst, unsigned Encoding,
+                                             uint64_t Address,
+                                             const MCDisassembler *Decoder) {
+  return decodeVFPURegister(Inst, Mips::VFPR_TRegClassID, Encoding, Decoder);
+}
+static DecodeStatus DecodeVFPR_QRegisterClass(MCInst &Inst, unsigned Encoding,
+                                             uint64_t Address,
+                                             const MCDisassembler *Decoder) {
+  return decodeVFPURegister(Inst, Mips::VFPR_QRegClassID, Encoding, Decoder);
+}
+static DecodeStatus DecodeVFPR_ME2RegisterClass(MCInst &Inst, unsigned Encoding,
+                                             uint64_t Address,
+                                             const MCDisassembler *Decoder) {
+  return decodeVFPURegister(Inst, Mips::VFPR_ME2RegClassID, Encoding, Decoder);
+}
+static DecodeStatus DecodeVFPR_ME3RegisterClass(MCInst &Inst, unsigned Encoding,
+                                             uint64_t Address,
+                                             const MCDisassembler *Decoder) {
+  return decodeVFPURegister(Inst, Mips::VFPR_ME3RegClassID, Encoding, Decoder);
+}
+static DecodeStatus DecodeVFPR_ME4RegisterClass(MCInst &Inst, unsigned Encoding,
+                                             uint64_t Address,
+                                             const MCDisassembler *Decoder) {
+  return decodeVFPURegister(Inst, Mips::VFPR_ME4RegClassID, Encoding, Decoder);
+}
+
+template <unsigned ClassID>
+static DecodeStatus DecodeVFPUTransposed(MCInst &Inst, unsigned Encoding,
+                                         uint64_t Address,
+                                         const MCDisassembler *Decoder) {
+  return decodeVFPURegister(Inst, ClassID, Encoding ^ 0x20, Decoder);
+}
+
+static DecodeStatus DecodeVFPUMem(MCInst &Inst, unsigned Insn, uint64_t Address,
+                                  const MCDisassembler *Decoder) {
+  unsigned Opcode = Inst.getOpcode();
+  bool Single = Opcode == Mips::LV_S || Opcode == Mips::SV_S;
+  unsigned Reg = fieldFromInstruction(Insn, 16, 5) |
+                 fieldFromInstruction(Insn, 0, Single ? 2 : 1) << 5;
+  unsigned ClassID = Single ? Mips::VFPR_SRegClassID : Mips::VFPR_QRegClassID;
+  if (decodeVFPURegister(Inst, ClassID, Reg, Decoder) == MCDisassembler::Fail)
+    return MCDisassembler::Fail;
+  Inst.addOperand(MCOperand::createReg(
+      getReg(Decoder, Mips::GPR32RegClassID, fieldFromInstruction(Insn, 21, 5))));
+  Inst.addOperand(MCOperand::createImm(SignExtend32<16>(Insn & 0xFFFC)));
+  // What the half that is not loaded was
+  if (Opcode == Mips::LVL_Q || Opcode == Mips::LVR_Q)
+    Inst.addOperand(Inst.getOperand(0));
+  return MCDisassembler::Success;
+}
+
 #include "MipsGenDisassemblerTables.inc"
 
 /// Read two bytes from the ArrayRef and return 16 bit halfword sorted
@@ -2058,7 +2131,7 @@ DecodeStatus MipsDisassembler::getInstruction(MCInst &Instr, uint64_t &Size,
   // The only instruction size for standard encoded MIPS.
   Size = 4;
 
-  if (hasCOP3()) {
+  if (hasCOP3() && !STI.hasFeature(Mips::FeatureAllegrex)) {
     LLVM_DEBUG(dbgs() << "Trying COP3_ table (32-bit opcodes):\n");
     Result =
         decodeInstruction(DecoderTableCOP3_32, Instr, Insn, Address, this, STI);
@@ -2070,6 +2143,14 @@ DecodeStatus MipsDisassembler::getInstruction(MCInst &Instr, uint64_t &Size,
     LLVM_DEBUG(dbgs() << "Trying Allegrex table (32-bit opcodes):\n");
     Result = decodeInstruction(DecoderTableAllegrex32, Instr, Insn, Address,
                                this, STI);
+    if (Result != MCDisassembler::Fail)
+      return Result;
+  }
+
+  if (STI.hasFeature(Mips::FeatureVFPU)) {
+    LLVM_DEBUG(dbgs() << "Trying VFPU table (32-bit opcodes):\n");
+    Result = decodeInstruction(DecoderTableVFPU32, Instr, Insn, Address, this,
+                               STI);
     if (Result != MCDisassembler::Fail)
       return Result;
   }

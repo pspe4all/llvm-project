@@ -11,6 +11,8 @@
 //===----------------------------------------------------------------------===//
 
 #include "MipsInstPrinter.h"
+#include "MCTargetDesc/MipsVFPU.h"
+#include "llvm/ADT/APFloat.h"
 #include "Mips.h"
 #include "llvm/ADT/StringExtras.h"
 #include "llvm/MC/MCAsmInfo.h"
@@ -360,4 +362,124 @@ void MipsInstPrinter::printRegisterList(const MCInst *MI, int opNum,
       O << ", ";
     printRegName(O, MI->getOperand(i).getReg());
   }
+}
+
+// C000.q is written C000: the instruction tells the size.
+void MipsInstPrinter::printVFPURegister(const MCInst *MI, unsigned OpNo,
+                                        const MCSubtargetInfo &STI,
+                                        raw_ostream &O) {
+  markup(O, Markup::Register)
+      << StringRef(getRegisterName(MI->getOperand(OpNo).getReg()))
+             .split('.')
+             .first;
+}
+
+void MipsInstPrinter::printVFPUCondition(const MCInst *MI, unsigned OpNo,
+                                         const MCSubtargetInfo &STI,
+                                         raw_ostream &O) {
+  O << MipsVFPU::ConditionNames[MI->getOperand(OpNo).getImm() & 15];
+}
+
+void MipsInstPrinter::printVFPUConstant(const MCInst *MI, unsigned OpNo,
+                                        const MCSubtargetInfo &STI,
+                                        raw_ostream &O) {
+  uint64_t Imm = MI->getOperand(OpNo).getImm();
+  if (Imm && Imm < std::size(MipsVFPU::ConstantNames))
+    O << MipsVFPU::ConstantNames[Imm];
+  else
+    O << Imm;
+}
+
+void MipsInstPrinter::printVFPURotation(const MCInst *MI, unsigned OpNo,
+                                        const MCSubtargetInfo &STI,
+                                        raw_ostream &O) {
+  unsigned Imm = MI->getOperand(OpNo).getImm();
+  unsigned N = StringRef(getMnemonic(*MI).first).ends_with("p\t")   ? 2
+               : StringRef(getMnemonic(*MI).first).ends_with("t\t") ? 3
+                                                                    : 4;
+  unsigned Cos = Imm & 3, Sin = Imm >> 2 & 3;
+  // With two numbers, [c,s] is the form that has two places.
+  if (Cos >= N || Sin >= N || (N == 2 && Cos == Sin)) {
+    O << Imm;
+    return;
+  }
+  O << '[';
+  for (unsigned I = 0; I != N; ++I) {
+    if (I)
+      O << ',';
+    if (I == Cos)
+      O << 'c';
+    else if (I == Sin || Sin == Cos)
+      O << (Imm & 16 ? "-s" : "s");
+    else
+      O << '0';
+  }
+  O << ']';
+}
+
+void MipsInstPrinter::printVFPUSourcePrefix(const MCInst *MI, unsigned OpNo,
+                                            const MCSubtargetInfo &STI,
+                                            raw_ostream &O) {
+  unsigned Imm = MI->getOperand(OpNo).getImm();
+  O << '[';
+  for (unsigned I = 0; I != 4; ++I) {
+    unsigned Place = Imm >> 2 * I & 3;
+    bool Abs = Imm >> (8 + I) & 1, Constant = Imm >> (12 + I) & 1;
+    if (I)
+      O << ',';
+    if (Imm >> (16 + I) & 1)
+      O << '-';
+    if (Constant)
+      O << MipsVFPU::PrefixConstants[Abs * 4 + Place];
+    else if (Abs)
+      O << '|' << MipsVFPU::PrefixPlaces[Place] << '|';
+    else
+      O << MipsVFPU::PrefixPlaces[Place];
+  }
+  O << ']';
+}
+
+void MipsInstPrinter::printVFPUTargetPrefix(const MCInst *MI, unsigned OpNo,
+                                            const MCSubtargetInfo &STI,
+                                            raw_ostream &O) {
+  static const char *const Saturations[] = {"", "0:1", "", "-1:1"};
+  unsigned Imm = MI->getOperand(OpNo).getImm();
+  // 2 has no name.
+  if ((Imm >> 1 & ~Imm & 0x55) || Imm >> 12) {
+    O << Imm;
+    return;
+  }
+  O << '[';
+  for (unsigned I = 0; I != 4; ++I) {
+    if (I)
+      O << ',';
+    O << Saturations[Imm >> 2 * I & 3];
+    if (Imm >> (8 + I) & 1)
+      O << 'M';
+  }
+  O << ']';
+}
+
+void MipsInstPrinter::printVFPUHalf(const MCInst *MI, unsigned OpNo,
+                                    const MCSubtargetInfo &STI,
+                                    raw_ostream &O) {
+  const MCOperand &Op = MI->getOperand(OpNo);
+  APFloat Value(APFloat::IEEEhalf(), APInt(16, Op.getImm() & 0xFFFF));
+  if (Value.isNaN()) {
+    O << formatHex(static_cast<uint64_t>(Op.getImm() & 0xFFFF));
+    return;
+  }
+  SmallString<16> Text;
+  Value.toString(Text);
+  O << StringRef(Text).lower();
+}
+
+void MipsInstPrinter::printVFPUControl(const MCInst *MI, unsigned OpNo,
+                                       const MCSubtargetInfo &STI,
+                                       raw_ostream &O) {
+  uint64_t Imm = MI->getOperand(OpNo).getImm();
+  if (Imm < std::size(MipsVFPU::ControlNames))
+    O << MipsVFPU::ControlNames[Imm];
+  else
+    O << '$' << Imm + 128;
 }
