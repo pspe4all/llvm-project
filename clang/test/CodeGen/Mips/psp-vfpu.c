@@ -1,5 +1,10 @@
 // RUN: %clang_cc1 -triple mipsallegrexel-sony-psp -target-feature +vfpu -O1 -emit-llvm -o - %s | FileCheck %s
 // RUN: not %clang_cc1 -triple mipsallegrexel-sony-psp -fsyntax-only %s 2>&1 | FileCheck %s --check-prefix=OFF
+// RUN: %clang -target mipsallegrexel-sony-psp -mvfpu -mvfpu-scalar -### -c %s 2>&1 | FileCheck %s --check-prefix=SCALAR
+// RUN: %clang -target mipsallegrexel-sony-psp -mvfpu-float -mno-vfpu-scalar -### -c %s 2>&1 | FileCheck %s --check-prefix=NOSCALAR
+
+// SCALAR: "-target-feature" "+vfpu"{{.*}} "-target-feature" "+vfpu-float"
+// NOSCALAR: "-target-feature" "-vfpu-float"
 
 typedef float v2 __attribute__((vector_size(8)));
 typedef float v4 __attribute__((vector_size(16)));
