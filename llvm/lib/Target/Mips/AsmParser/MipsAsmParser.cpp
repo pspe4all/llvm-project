@@ -18,6 +18,7 @@
 #include "llvm/ADT/APFloat.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/StringRef.h"
+#include "llvm/ADT/ScopeExit.h"
 #include "llvm/ADT/StringSwitch.h"
 #include "llvm/ADT/Twine.h"
 #include "llvm/BinaryFormat/ELF.h"
@@ -226,6 +227,28 @@ class MipsAsmParser : public MCTargetAsmParser {
   /// The prefixes written after the registers of the instruction being parsed:
   /// of the first source, of the second, of the target
   std::optional<unsigned> VFPUPrefixes[3];
+
+  /// What the errata of the VFPU ask after "sv.q ..., wb" and vflush: the
+  /// number of vnop before a load, and whether one is needed before the next
+  /// instruction of the VFPU if it writes to a register
+  unsigned VFPULoadWait = 0;
+  bool VFPUWriteWait = false;
+  /// Where they were
+  MCSection *VFPUWaitSection = nullptr;
+  /// The last instruction of the VFPU is a prefix.
+  bool AfterVFPUPrefix = false;
+  /// The last instruction has a delay slot that the programmer fills.
+  bool InDelaySlot = false;
+
+  bool isVFPUInstruction(const MCInst &Inst);
+  void emitVFPUWait(unsigned Count, SMLoc IDLoc, MCStreamer &Out,
+                    const MCSubtargetInfo *STI);
+  bool checkVFPUErrata(const MCInst &Inst, SMLoc IDLoc, MCStreamer &Out,
+                       const MCSubtargetInfo *STI);
+  bool expandVFPUDivision(const MCInst &Inst, SMLoc IDLoc, MCStreamer &Out,
+                          const MCSubtargetInfo *STI);
+  bool expandVFPUUnaligned(const MCInst &Inst, SMLoc IDLoc, MCStreamer &Out,
+                           const MCSubtargetInfo *STI);
   ParseStatus parseRegisterList(OperandVector &Operands);
   const MCExpr *parseRelocExpr();
 
@@ -717,6 +740,7 @@ public:
     return (getSTI().hasFeature(Mips::FeatureCnMipsP));
   }
 
+  bool hasVFPU() const { return getSTI().hasFeature(Mips::FeatureVFPU); }
   bool isAllegrex() const {
     return getSTI().hasFeature(Mips::FeatureAllegrex);
   }
@@ -1894,9 +1918,195 @@ static bool needsExpandMemInst(MCInst &Inst, const MCInstrDesc &MCID) {
   return false;
 }
 
+bool MipsAsmParser::isVFPUInstruction(const MCInst &Inst) {
+  switch (Inst.getOpcode()) {
+  case Mips::VNOP:
+  case Mips::VSYNC:
+  case Mips::VFLUSH:
+  case Mips::VPFXS:
+  case Mips::VPFXT:
+  case Mips::VPFXD:
+  case Mips::MFVC:
+  case Mips::MTVC:
+    return true;
+  }
+  const MCRegisterInfo &RI = *getContext().getRegisterInfo();
+  return any_of(Inst, [&](const MCOperand &Op) {
+    return Op.isReg() && Op.getReg() &&
+           (RI.getRegClass(Mips::VFPR_SRegClassID).contains(Op.getReg()) ||
+            RI.getSubReg(Op.getReg(), Mips::vs00));
+  });
+}
+
+void MipsAsmParser::emitVFPUWait(unsigned Count, SMLoc IDLoc, MCStreamer &Out,
+                                 const MCSubtargetInfo *STI) {
+  MCInst Nop = MCInstBuilder(Mips::VNOP);
+  Nop.setLoc(IDLoc);
+  for (unsigned I = 0; I != Count; ++I)
+    Out.emitInstruction(Nop, *STI);
+  if (!Count)
+    return;
+  VFPUWriteWait = false;
+  VFPULoadWait -= std::min(VFPULoadWait, Count);
+}
+
+/// The errata of the VFPU of the PSP: refuse what is always wrong, and wait
+/// where an instruction could give a wrong result.
+bool MipsAsmParser::checkVFPUErrata(const MCInst &Inst, SMLoc IDLoc,
+                                    MCStreamer &Out,
+                                    const MCSubtargetInfo *STI) {
+  const unsigned Opcode = Inst.getOpcode();
+  const MCInstrDesc &MCID = MII.get(Opcode);
+
+  // What comes after a jump is not known.
+  if (MCID.hasDelaySlot() || MCID.isBranch() || MCID.isCall()) {
+    emitVFPUWait(VFPULoadWait, IDLoc, Out, STI);
+    return false;
+  }
+  if (!isVFPUInstruction(Inst))
+    return false;
+
+  bool Writes = false;
+  switch (Opcode) {
+  case Mips::LVL_Q:
+  case Mips::LVR_Q:
+    return Error(IDLoc, Twine(Opcode == Mips::LVL_Q ? "lvl.q" : "lvr.q") +
+                            " corrupts the FPU, use ulv.q or lv.s");
+  case Mips::VHTFM2_P:
+  case Mips::VHTFM3_T:
+  case Mips::VHTFM4_Q:
+    if (getContext().getRegisterInfo()->getEncodingValue(
+            Inst.getOperand(0).getReg()) &
+        0x40)
+      return Error(IDLoc, "vhtfm gives a wrong result in a register that does "
+                          "not start a column or a row");
+    Writes = true;
+    break;
+  case Mips::LV_S:
+  case Mips::LV_Q:
+  case Mips::ULV_Q:
+    emitVFPUWait(VFPULoadWait, IDLoc, Out, STI);
+    break;
+  case Mips::VNOP:
+    VFPULoadWait -= VFPULoadWait != 0;
+    break;
+  case Mips::SV_Q_WB:
+  case Mips::VFLUSH:
+    if (InDelaySlot)
+      Warning(IDLoc, "in a delay slot, nothing can protect the next "
+                     "instructions of the VFPU from its errata");
+    break;
+  case Mips::VSYNC:
+  case Mips::VPFXS:
+  case Mips::VPFXT:
+  case Mips::VPFXD:
+  case Mips::SV_S:
+  case Mips::SV_Q:
+  case Mips::SVL_Q:
+  case Mips::SVR_Q:
+  case Mips::USV_Q:
+  case Mips::MFV:
+  case Mips::MFVC:
+    break;
+  default:
+    Writes = true;
+    break;
+  }
+  if (Writes && VFPUWriteWait)
+    emitVFPUWait(1, IDLoc, Out, STI);
+
+  // Only the next instruction of the VFPU is concerned.
+  VFPUWriteWait = Opcode == Mips::SV_Q_WB;
+  if (Opcode == Mips::SV_Q_WB || Opcode == Mips::VFLUSH) {
+    VFPULoadWait = std::max(VFPULoadWait, Opcode == Mips::VFLUSH ? 4u : 5u);
+    VFPUWaitSection = Out.getCurrentSectionOnly();
+  }
+  return false;
+}
+
+/// After vdiv on several numbers, a load may give a wrong value: one vdiv.s for
+/// each number.
+bool MipsAsmParser::expandVFPUDivision(const MCInst &Inst, SMLoc IDLoc,
+                                       MCStreamer &Out,
+                                       const MCSubtargetInfo *STI) {
+  if (AfterVFPUPrefix)
+    return Error(IDLoc, "a prefix would only change the first number of this "
+                        "division, which becomes several vdiv.s");
+  if (InDelaySlot)
+    return Error(IDLoc, "this division becomes several vdiv.s, which do not "
+                        "fit in a delay slot");
+  static const unsigned Parts[] = {Mips::vs00, Mips::vs01, Mips::vs02,
+                                   Mips::vs03};
+  const MCRegisterInfo &RI = *getContext().getRegisterInfo();
+  unsigned Size = Inst.getOpcode() == Mips::VDIV_P   ? 2
+                  : Inst.getOpcode() == Mips::VDIV_T ? 3
+                                                     : 4;
+  MCRegister Regs[3][4];
+  for (unsigned I = 0; I != 3; ++I)
+    for (unsigned J = 0; J != Size; ++J)
+      Regs[I][J] = RI.getSubReg(Inst.getOperand(I).getReg(), Parts[J]);
+  for (unsigned I = 0; I != Size; ++I)
+    for (unsigned J = I + 1; J != Size; ++J)
+      if (Regs[0][I] == Regs[1][J] || Regs[0][I] == Regs[2][J])
+        return Error(IDLoc, "this division becomes several vdiv.s, and one "
+                            "would overwrite a source of the next ones");
+  for (unsigned I = 0; I != Size; ++I) {
+    MCInst One = MCInstBuilder(Mips::VDIV_S)
+                     .addReg(Regs[0][I])
+                     .addReg(Regs[1][I])
+                     .addReg(Regs[2][I]);
+    One.setLoc(IDLoc);
+    Out.emitInstruction(One, *STI);
+  }
+  return false;
+}
+
+/// ulv.q is four lv.s, for lvl.q and lvr.q corrupt the FPU.
+bool MipsAsmParser::expandVFPUUnaligned(const MCInst &Inst, SMLoc IDLoc,
+                                        MCStreamer &Out,
+                                        const MCSubtargetInfo *STI) {
+  if (InDelaySlot)
+    return Error(IDLoc, "this instruction becomes several ones, which do not "
+                        "fit in a delay slot");
+  MCRegister Reg = Inst.getOperand(0).getReg();
+  MCRegister Base = Inst.getOperand(1).getReg();
+  if (!Inst.getOperand(2).isImm() || !isInt<16>(Inst.getOperand(2).getImm() + 12))
+    return Error(IDLoc, "expected a constant offset below 32756");
+  int64_t Offset = Inst.getOperand(2).getImm();
+  auto Emit = [&](unsigned Opcode, MCRegister R, int64_t Off) {
+    MCInst One = MCInstBuilder(Opcode).addReg(R).addReg(Base).addImm(Off);
+    One.setLoc(IDLoc);
+    Out.emitInstruction(One, *STI);
+  };
+  if (Inst.getOpcode() == Mips::USV_Q) {
+    Emit(Mips::SVL_Q, Reg, Offset + 12);
+    Emit(Mips::SVR_Q, Reg, Offset);
+    return false;
+  }
+  const MCRegisterInfo &RI = *getContext().getRegisterInfo();
+  static const unsigned Parts[] = {Mips::vs00, Mips::vs01, Mips::vs02,
+                                   Mips::vs03};
+  for (auto [I, Part] : enumerate(Parts))
+    Emit(Mips::LV_S, RI.getSubReg(Reg, Part), Offset + 4 * I);
+  return false;
+}
+
 bool MipsAsmParser::processInstruction(MCInst &Inst, SMLoc IDLoc,
                                        MCStreamer &Out,
                                        const MCSubtargetInfo *STI) {
+  if (hasVFPU()) {
+    if (!STI->hasFeature(Mips::FeatureVFPURaw) &&
+        checkVFPUErrata(Inst, IDLoc, Out, STI))
+      return true;
+  }
+  llvm::scope_exit After([&, Opcode = Inst.getOpcode(),
+                          IsVFPU = hasVFPU() && isVFPUInstruction(Inst)] {
+    InDelaySlot =
+        MII.get(Opcode).hasDelaySlot() && !AssemblerOptions.back()->isReorder();
+    if (IsVFPU)
+      AfterVFPUPrefix = Opcode == Mips::VPFXS || Opcode == Mips::VPFXT ||
+                        Opcode == Mips::VPFXD;
+  });
   MipsTargetStreamer &TOut = getTargetStreamer();
   const unsigned Opcode = Inst.getOpcode();
   const MCInstrDesc &MCID = MII.get(Opcode);
@@ -2454,6 +2664,10 @@ bool MipsAsmParser::processInstruction(MCInst &Inst, SMLoc IDLoc,
 void MipsAsmParser::onEndOfFile() {
   MipsTargetStreamer &TOut = getTargetStreamer();
   SMLoc IDLoc = SMLoc();
+  // The code after an inline assembly may have loads.
+  MCStreamer &Out = getStreamer();
+  if (VFPULoadWait && Out.getCurrentSectionOnly() == VFPUWaitSection)
+    emitVFPUWait(VFPULoadWait, IDLoc, Out, STI);
   // If has pending forbidden slot, fill nop and recover reorder.
   if (CurForbiddenSlotAttr) {
     TOut.emitEmptyDelaySlot(false, IDLoc, STI);
@@ -2468,6 +2682,15 @@ MipsAsmParser::tryExpandInstruction(MCInst &Inst, SMLoc IDLoc, MCStreamer &Out,
   switch (Inst.getOpcode()) {
   default:
     return MER_NotAMacro;
+  case Mips::VDIV_P:
+  case Mips::VDIV_T:
+  case Mips::VDIV_Q:
+    if (STI->hasFeature(Mips::FeatureVFPURaw))
+      return MER_NotAMacro;
+    return expandVFPUDivision(Inst, IDLoc, Out, STI) ? MER_Fail : MER_Success;
+  case Mips::ULV_Q:
+  case Mips::USV_Q:
+    return expandVFPUUnaligned(Inst, IDLoc, Out, STI) ? MER_Fail : MER_Success;
   case Mips::LoadImm32:
     return expandLoadImm(Inst, true, IDLoc, Out, STI) ? MER_Fail : MER_Success;
   case Mips::LoadImm64:

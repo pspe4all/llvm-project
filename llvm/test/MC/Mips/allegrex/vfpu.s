@@ -1,6 +1,6 @@
-# RUN: llvm-mc %s -triple=mipsallegrexel-sony-psp -mattr=+vfpu -show-encoding | FileCheck %s
+# RUN: llvm-mc %s -triple=mipsallegrexel-sony-psp -mattr=+vfpu,+vfpu-raw -show-encoding | FileCheck %s
 # RUN: not llvm-mc %s -triple=mipsallegrexel-sony-psp -filetype=null 2>&1 | FileCheck %s --check-prefix=OFF
-# RUN: llvm-mc %s -triple=mipsallegrexel-sony-psp -mattr=+vfpu -filetype=obj -o %t
+# RUN: llvm-mc %s -triple=mipsallegrexel-sony-psp -mattr=+vfpu,+vfpu-raw -filetype=obj -o %t
 # RUN: llvm-objdump -d --mattr=+vfpu --no-print-imm-hex %t | FileCheck %s --check-prefix=DIS
 
 # OFF: error: instruction requires a CPU feature not currently enabled
