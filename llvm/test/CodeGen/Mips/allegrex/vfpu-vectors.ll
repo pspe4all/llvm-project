@@ -9,8 +9,11 @@ define <4 x float> @arithmetic(<4 x float> %a, <4 x float> %b, <4 x float> %c) {
 ; CHECK:       # %bb.0:
 ; CHECK-NEXT:    vadd.q C000, C000, C010
 ; CHECK-NEXT:    vmul.q C000, C000, C020
+; CHECK-NEXT:    vdiv.s S003, S003, S013
+; CHECK-NEXT:    vdiv.s S002, S002, S012
+; CHECK-NEXT:    vdiv.s S001, S001, S011
 ; CHECK-NEXT:    jr $ra
-; CHECK-NEXT:    vdiv.q C000, C000, C010
+; CHECK-NEXT:    vdiv.s S000, S000, S010
   %x = fadd <4 x float> %a, %b
   %y = fmul <4 x float> %x, %c
   %z = fdiv <4 x float> %y, %b
@@ -165,4 +168,32 @@ define void @unaligned(ptr %p, ptr %q) {
   %v = load <4 x float>, ptr %p, align 4
   store <4 x float> %v, ptr %q, align 16
   ret void
+}
+
+; Never vdiv on several numbers: an erratum
+define <4 x float> @divide(<4 x float> %a, <4 x float> %b) {
+; CHECK-LABEL: divide:
+; CHECK:       # %bb.0:
+; CHECK-NEXT:    vdiv.s S003, S003, S013
+; CHECK-NEXT:    vdiv.s S002, S002, S012
+; CHECK-NEXT:    vdiv.s S001, S001, S011
+; CHECK-NEXT:    jr $ra
+; CHECK-NEXT:    vdiv.s S000, S000, S010
+  %r = fdiv <4 x float> %a, %b
+  ret <4 x float> %r
+}
+
+define <3 x float> @divide_splat(<3 x float> %a, float %s) {
+; CHECK-LABEL: divide_splat:
+; CHECK:       # %bb.0:
+; CHECK-NEXT:    mfc1 $1, $f12
+; CHECK-NEXT:    mtv $1, S003
+; CHECK-NEXT:    vdiv.s S002, S002, S003
+; CHECK-NEXT:    vdiv.s S001, S001, S003
+; CHECK-NEXT:    jr $ra
+; CHECK-NEXT:    vdiv.s S000, S000, S003
+  %i = insertelement <3 x float> poison, float %s, i32 0
+  %v = shufflevector <3 x float> %i, <3 x float> poison, <3 x i32> zeroinitializer
+  %r = fdiv <3 x float> %a, %v
+  ret <3 x float> %r
 }

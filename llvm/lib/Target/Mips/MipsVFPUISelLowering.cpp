@@ -128,6 +128,8 @@ void MipsSETargetLowering::addVFPUTypes() {
                         ISD::FABS},
                        VT, Legal);
     setOperationAction({ISD::FMINNUM, ISD::FMAXNUM, ISD::FSQRT}, VT, Custom);
+    if (VT != MVT::v1f32)
+      setOperationAction(ISD::FDIV, VT, Custom);
   }
   for (MVT VT : VFPUVectors)
     // The type of SETCC here is the one of what is compared.
@@ -614,6 +616,8 @@ SDValue MipsSETargetLowering::lowerVFPUSelect(SDValue Op,
 
 //===----------------------------------------------------------------------===//
 
+static SDValue getSplat(SDValue V, SelectionDAG &DAG);
+
 SDValue MipsSETargetLowering::lowerVFPUOperation(SDValue Op,
                                                  SelectionDAG &DAG) const {
   SDLoc DL(Op);
@@ -776,7 +780,26 @@ SDValue MipsSETargetLowering::lowerVFPUOperation(SDValue Op,
   case ISD::FDIV:
   case ISD::FNEG:
   case ISD::FABS: {
-    assert(isMatrix(VT) && "legal for vectors");
+    if (!isMatrix(VT)) {
+      // An erratum: after vdiv on several numbers, a load may give a wrong
+      // value. One number at a time takes as long.
+      assert(Op.getOpcode() == ISD::FDIV && "legal for vectors");
+      static const unsigned Parts[] = {Mips::vs00, Mips::vs01, Mips::vs02,
+                                       Mips::vs03};
+      ArrayRef<unsigned> Indices(Parts, VT.getVectorNumElements());
+      SDValue Divisor = getSplat(Op.getOperand(1), DAG);
+      SmallVector<SDValue, 4> Quotients;
+      for (unsigned Index : Indices) {
+        SDValue By = Divisor ? Divisor
+                             : DAG.getTargetExtractSubreg(
+                                   Index, DL, MVT::v1f32, Op.getOperand(1));
+        Quotients.push_back(DAG.getNode(
+            ISD::FDIV, DL, MVT::v1f32,
+            DAG.getTargetExtractSubreg(Index, DL, MVT::v1f32, Op.getOperand(0)),
+            By, Op->getFlags()));
+      }
+      return getSequence(DAG, DL, VT, Quotients, Indices);
+    }
     MVT Column = getColumnType(VT.getSimpleVT());
     ArrayRef<unsigned> Indices = getColumns(VT.getSimpleVT());
     SmallVector<SDValue, 4> Columns;

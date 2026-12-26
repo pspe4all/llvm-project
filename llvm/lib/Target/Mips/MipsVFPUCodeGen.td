@@ -251,11 +251,10 @@ foreach op = ["vrcp", "vrsq", "vsin", "vcos", "vexp2", "vlog2", "vsqrt",
     def Pseudo#!toupper(op)#_#!toupper(z.Suffix)
         : VFPUColumns2<op, z, !cast<Intrinsic>("int_mips_vfpu_"#op#"_"
                                                #z.Suffix)>;
-foreach z = TSPTQ in
-  def PseudoVDIV_#!toupper(z.Suffix)
-      : VFPUMapped<"vdiv."#z.Suffix, (outs z.Columns:$vd),
-                   (ins z.Columns:$vs, z.Columns:$vt),
-                   [(set z.VT:$vd, (fdiv z.VT:$vs, z.VT:$vt))]>;
+// Only for one number: see the lowering of FDIV.
+def PseudoVDIV_S : VFPUMapped<"vdiv.s", (outs VFPR_S:$vd),
+                              (ins VFPR_S:$vs, VFPR_S:$vt),
+                              [(set v1f32:$vd, (fdiv v1f32:$vs, v1f32:$vt))]>;
 
 //===----------------------------------------------------------------------===//
 // Intrinsics on vectors
@@ -386,9 +385,11 @@ def PseudoVTFM3_T : VFPUProduct<"vtfm3_t", v3f32, VFPR_T, v9f32, VFPR_M3,
                                 v3f32, VFPR_T>;
 def PseudoVTFM4_Q : VFPUProduct<"vtfm4_q", v4f32, VFPR_Q, v16f32, VFPR_M4,
                                 v4f32, VFPR_Q>;
-def PseudoVHTFM2_P : VFPUProduct<"vhtfm2_p", v2f32, VFPR_P, v4f32, VFPR_M2,
+// An erratum: the result cannot start at the third number of a column or a row,
+// nor at the second for three of them.
+def PseudoVHTFM2_P : VFPUProduct<"vhtfm2_p", v2f32, VFPR_PA, v4f32, VFPR_M2,
                                  v1f32, VFPR_S>;
-def PseudoVHTFM3_T : VFPUProduct<"vhtfm3_t", v3f32, VFPR_T, v9f32, VFPR_M3,
+def PseudoVHTFM3_T : VFPUProduct<"vhtfm3_t", v3f32, VFPR_TA, v9f32, VFPR_M3,
                                  v2f32, VFPR_P>;
 def PseudoVHTFM4_Q : VFPUProduct<"vhtfm4_q", v4f32, VFPR_Q, v16f32, VFPR_M4,
                                  v3f32, VFPR_T>;
