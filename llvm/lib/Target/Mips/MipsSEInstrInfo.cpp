@@ -812,7 +812,10 @@ void MipsSEInstrInfo::expandPseudoMTLoHi(MachineBasicBlock &MBB,
     HiInst.addReg(DstHi, RegState::Define);
   }
 
-  LoInst.addReg(SrcLo.getReg(), getKillRegState(SrcLo.isKill()));
+  // Both may be the same register.
+  LoInst.addReg(SrcLo.getReg(),
+                getKillRegState(SrcLo.isKill() &&
+                                SrcLo.getReg() != SrcHi.getReg()));
   HiInst.addReg(SrcHi.getReg(), getKillRegState(SrcHi.isKill()));
 }
 
