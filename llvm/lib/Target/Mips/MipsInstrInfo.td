@@ -260,6 +260,16 @@ def IsR5900 : Predicate<"Subtarget->isR5900()">,
               AssemblerPredicate<(all_of FeatureR5900)>;
 def NotR5900 : Predicate<"!Subtarget->isR5900()">,
                AssemblerPredicate<(all_of (not FeatureR5900))>;
+def IsAllegrex : Predicate<"Subtarget->isAllegrex()">,
+                 AssemblerPredicate<(all_of FeatureAllegrex)>;
+def NotAllegrex : Predicate<"!Subtarget->isAllegrex()">,
+                  AssemblerPredicate<(all_of (not FeatureAllegrex))>;
+def HasMips32r2Int
+    : Predicate<"Subtarget->hasMips32r2Int()">,
+      AssemblerPredicate<(any_of FeatureMips32r2, FeatureAllegrex)>;
+def HasMips4_32_Allegrex
+    : Predicate<"Subtarget->hasMips4_32() || Subtarget->isAllegrex()">,
+      AssemblerPredicate<(any_of FeatureMips4_32, FeatureAllegrex)>;
 def HasCRC   : Predicate<"Subtarget->hasCRC()">,
                AssemblerPredicate<(all_of FeatureCRC)>;
 def HasVirt  : Predicate<"Subtarget->hasVirt()">,
@@ -359,6 +369,25 @@ class ISA_MIPS32R2 {
   list<Predicate> InsnPredicates = [HasMips32r2];
   list<Predicate> EncodingPredicates = [HasStdEnc];
 }
+// The integer instructions of MIPS32r2 that the Allegrex also has.
+class ISA_MIPS32R2_ALLEGREX {
+  list<Predicate> InsnPredicates = [HasMips32r2Int];
+  list<Predicate> EncodingPredicates = [HasStdEnc];
+}
+class ISA_ALLEGREX {
+  list<Predicate> InsnPredicates = [IsAllegrex];
+  list<Predicate> EncodingPredicates = [HasStdEnc];
+  string DecoderNamespace = "Allegrex";
+}
+class ISA_MIPS2_NOT_ALLEGREX {
+  list<Predicate> InsnPredicates = [HasMips2, NotAllegrex];
+  list<Predicate> EncodingPredicates = [HasStdEnc];
+}
+class ISA_MIPS2_NOT_32R6_64R6_ALLEGREX {
+  list<Predicate> InsnPredicates = [HasMips2, NotMips32r6, NotMips64r6,
+                                    NotAllegrex];
+  list<Predicate> EncodingPredicates = [HasStdEnc];
+}
 class ISA_MIPS32R2_NOT_32R6_64R6 {
   list<Predicate> InsnPredicates = [HasMips32r2, NotMips32r6, NotMips64r6];
   list<Predicate> EncodingPredicates = [HasStdEnc];
@@ -441,6 +470,13 @@ class INSN_MIPS4_32 {
 // MIPS32r6 and MIPS64r6.
 class INSN_MIPS4_32_NOT_32R6_64R6 {
   list<Predicate> InsnPredicates = [HasMips4_32, NotMips32r6, NotMips64r6];
+  list<Predicate> EncodingPredicates = [HasStdEnc];
+}
+
+// movz and movn on general registers.
+class INSN_MIPS4_32_ALLEGREX_NOT_32R6_64R6 {
+  list<Predicate> InsnPredicates = [HasMips4_32_Allegrex, NotMips32r6,
+                                    NotMips64r6];
   list<Predicate> EncodingPredicates = [HasStdEnc];
 }
 
@@ -2129,9 +2165,9 @@ let AdditionalPredicates = [NotInMicroMips] in {
   // Rotate Instructions
   def ROTR  : MMRel, shift_rotate_imm<"rotr", uimm5, GPR32Opnd, rotr,
                                       immZExt5>,
-              SRA_FM<2, 1>, ISA_MIPS32R2;
+              SRA_FM<2, 1>, ISA_MIPS32R2_ALLEGREX;
   def ROTRV : MMRel, shift_rotate_reg<"rotrv", GPR32Opnd, rotr>,
-              SRLV_FM<6, 1>, ISA_MIPS32R2;
+              SRLV_FM<6, 1>, ISA_MIPS32R2_ALLEGREX;
 }
 
 /// Load and Store Instructions
@@ -2203,30 +2239,30 @@ let DecoderNamespace = "COP3_" in {
 
 let AdditionalPredicates = [NotInMicroMips] in {
   def TEQ : MMRel, TEQ_FT<"teq", GPR32Opnd, uimm10>, TEQ_FM<0x34>,
-            ISA_MIPS2;
+            ISA_MIPS2_NOT_ALLEGREX;
   def TGE : MMRel, TEQ_FT<"tge", GPR32Opnd, uimm10>, TEQ_FM<0x30>,
-            ISA_MIPS2;
+            ISA_MIPS2_NOT_ALLEGREX;
   def TGEU : MMRel, TEQ_FT<"tgeu", GPR32Opnd, uimm10>, TEQ_FM<0x31>,
-             ISA_MIPS2;
+             ISA_MIPS2_NOT_ALLEGREX;
   def TLT : MMRel, TEQ_FT<"tlt", GPR32Opnd, uimm10>, TEQ_FM<0x32>,
-            ISA_MIPS2;
+            ISA_MIPS2_NOT_ALLEGREX;
   def TLTU : MMRel, TEQ_FT<"tltu", GPR32Opnd, uimm10>, TEQ_FM<0x33>,
-            ISA_MIPS2;
+            ISA_MIPS2_NOT_ALLEGREX;
   def TNE : MMRel, TEQ_FT<"tne", GPR32Opnd, uimm10>, TEQ_FM<0x36>,
-            ISA_MIPS2;
+            ISA_MIPS2_NOT_ALLEGREX;
 
   def TEQI : MMRel, TEQI_FT<"teqi", GPR32Opnd>, TEQI_FM<0xc>,
-             ISA_MIPS2_NOT_32R6_64R6;
+             ISA_MIPS2_NOT_32R6_64R6_ALLEGREX;
   def TGEI : MMRel, TEQI_FT<"tgei", GPR32Opnd>, TEQI_FM<0x8>,
-             ISA_MIPS2_NOT_32R6_64R6;
+             ISA_MIPS2_NOT_32R6_64R6_ALLEGREX;
   def TGEIU : MMRel, TEQI_FT<"tgeiu", GPR32Opnd>, TEQI_FM<0x9>,
-              ISA_MIPS2_NOT_32R6_64R6;
+              ISA_MIPS2_NOT_32R6_64R6_ALLEGREX;
   def TLTI : MMRel, TEQI_FT<"tlti", GPR32Opnd>, TEQI_FM<0xa>,
-             ISA_MIPS2_NOT_32R6_64R6;
+             ISA_MIPS2_NOT_32R6_64R6_ALLEGREX;
   def TTLTIU : MMRel, TEQI_FT<"tltiu", GPR32Opnd>, TEQI_FM<0xb>,
-               ISA_MIPS2_NOT_32R6_64R6;
+               ISA_MIPS2_NOT_32R6_64R6_ALLEGREX;
   def TNEI : MMRel, TEQI_FT<"tnei", GPR32Opnd>, TEQI_FM<0xe>,
-             ISA_MIPS2_NOT_32R6_64R6;
+             ISA_MIPS2_NOT_32R6_64R6_ALLEGREX;
 }
 
 let AdditionalPredicates = [NotInMicroMips] in {
@@ -2403,9 +2439,9 @@ let AdditionalPredicates = [NotInMicroMips] in {
 
   /// Sign Ext In Register Instructions.
   def SEB : MMRel, StdMMR6Rel, SignExtInReg<"seb", i8, GPR32Opnd>,
-            SEB_FM<0x10, 0x20>, ISA_MIPS32R2;
+            SEB_FM<0x10, 0x20>, ISA_MIPS32R2_ALLEGREX;
   def SEH : MMRel, StdMMR6Rel, SignExtInReg<"seh", i16, GPR32Opnd>,
-            SEB_FM<0x18, 0x20>, ISA_MIPS32R2;
+            SEB_FM<0x18, 0x20>, ISA_MIPS32R2_ALLEGREX;
 
   /// Count Leading
   def CLZ : MMRel, CountLeading0<"clz", GPR32Opnd>, CLO_FM<0x20>,
@@ -2415,7 +2451,7 @@ let AdditionalPredicates = [NotInMicroMips] in {
 
   /// Word Swap Bytes Within Halfwords
   def WSBH : MMRel, SubwordSwap<"wsbh", GPR32Opnd>, SEB_FM<2, 0x20>,
-             ISA_MIPS32R2;
+             ISA_MIPS32R2_ALLEGREX;
 
   /// No operation.
   def NOP : PseudoSE<(outs), (ins), []>,
@@ -2467,11 +2503,11 @@ let AdditionalPredicates = [NotInMicroMips] in {
   // TODO: Add '0 < pos+size <= 32' constraint check to ext instruction
   def EXT : MMRel, StdMMR6Rel, ExtBase<"ext", GPR32Opnd, uimm5, uimm5_plus1,
                                        immZExt5, immZExt5Plus1, MipsExt>,
-            EXT_FM<0>, ISA_MIPS32R2;
+            EXT_FM<0>, ISA_MIPS32R2_ALLEGREX;
   def INS : MMRel, StdMMR6Rel, InsBase<"ins", GPR32Opnd, uimm5,
                                        uimm5_inssize_plus1, immZExt5,
                                        immZExt5Plus1>,
-            EXT_FM<4>, ISA_MIPS32R2;
+            EXT_FM<4>, ISA_MIPS32R2_ALLEGREX;
 }
 /// Move Control Registers From/To CPU Registers
 let AdditionalPredicates = [NotInMicroMips] in {
@@ -2902,17 +2938,17 @@ let AdditionalPredicates = [NotInMicroMips] in {
   def : MipsInstAlias<"di", (DI ZERO), 1>, ISA_MIPS32R2;
 
   def : MipsInstAlias<"teq $rs, $rt",
-                      (TEQ GPR32Opnd:$rs, GPR32Opnd:$rt, 0), 1>, ISA_MIPS2;
+                      (TEQ GPR32Opnd:$rs, GPR32Opnd:$rt, 0), 1>, ISA_MIPS2_NOT_ALLEGREX;
   def : MipsInstAlias<"tge $rs, $rt",
-                      (TGE GPR32Opnd:$rs, GPR32Opnd:$rt, 0), 1>, ISA_MIPS2;
+                      (TGE GPR32Opnd:$rs, GPR32Opnd:$rt, 0), 1>, ISA_MIPS2_NOT_ALLEGREX;
   def : MipsInstAlias<"tgeu $rs, $rt",
-                      (TGEU GPR32Opnd:$rs, GPR32Opnd:$rt, 0), 1>, ISA_MIPS2;
+                      (TGEU GPR32Opnd:$rs, GPR32Opnd:$rt, 0), 1>, ISA_MIPS2_NOT_ALLEGREX;
   def : MipsInstAlias<"tlt $rs, $rt",
-                      (TLT GPR32Opnd:$rs, GPR32Opnd:$rt, 0), 1>, ISA_MIPS2;
+                      (TLT GPR32Opnd:$rs, GPR32Opnd:$rt, 0), 1>, ISA_MIPS2_NOT_ALLEGREX;
   def : MipsInstAlias<"tltu $rs, $rt",
-                      (TLTU GPR32Opnd:$rs, GPR32Opnd:$rt, 0), 1>, ISA_MIPS2;
+                      (TLTU GPR32Opnd:$rs, GPR32Opnd:$rt, 0), 1>, ISA_MIPS2_NOT_ALLEGREX;
   def : MipsInstAlias<"tne $rs, $rt",
-                      (TNE GPR32Opnd:$rs, GPR32Opnd:$rt, 0), 1>, ISA_MIPS2;
+                      (TNE GPR32Opnd:$rs, GPR32Opnd:$rt, 0), 1>, ISA_MIPS2_NOT_ALLEGREX;
   def : MipsInstAlias<"rdhwr $rt, $rs",
                       (RDHWR GPR32Opnd:$rt, HWRegsOpnd:$rs, 0), 1>, ISA_MIPS1;
 
@@ -3462,3 +3498,6 @@ include "MicroMips32r6InstrInfo.td"
 // Micromips DSP
 include "MicroMipsDSPInstrFormats.td"
 include "MicroMipsDSPInstrInfo.td"
+
+// Allegrex (PlayStation Portable)
+include "MipsAllegrexInstrInfo.td"

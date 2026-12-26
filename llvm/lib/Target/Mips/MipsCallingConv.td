@@ -209,6 +209,38 @@ def RetCC_MipsN : CallingConv<[
 ]>;
 
 //===----------------------------------------------------------------------===//
+// Mips EABI Calling Convention, 32-bit with a single-precision FPU
+//===----------------------------------------------------------------------===//
+
+/// Match if the argument, before it was split, had this alignment.
+class CCIfOrigAlign<string Align, CCAction A>
+    : CCIf<!strconcat("ArgFlags.getNonZeroOrigAlign() == ", Align), A>;
+
+def CC_MipsEABI : CallingConv<[
+  CCIfType<[i1, i8, i16], CCPromoteToType<i32>>,
+
+  // The first half of a 64-bit argument takes an even register, and the odd one
+  // it skips is lost. The second half then finds the odd register that follows,
+  // or no register at all.
+  CCIfType<[i32], CCIfOrigAlign<"8", CCAssignToRegWithShadow<[A0, A2, T0, T2],
+                                                         [A0, A1, A3, T1]>>>,
+  CCIfType<[i32], CCIfOrigAlign<"8", CCAssignToStackWithShadow<4, 8, [T3]>>>,
+  CCIfType<[i32], CCAssignToReg<[A0, A1, A2, A3, T0, T1, T2, T3]>>,
+
+  // Floating-point arguments do not use up general registers.
+  CCIfType<[f32], CCAssignToReg<[F12, F13, F14, F15, F16, F17, F18, F19]>>,
+
+  CCIfType<[i32, f32], CCAssignToStack<4, 4>>
+]>;
+
+def RetCC_MipsEABI : CallingConv<[
+  CCIfType<[i1, i8, i16], CCPromoteToType<i32>>,
+  CCIfType<[i32], CCAssignToReg<[V0, V1]>>,
+  // The second one is the imaginary part of a complex number.
+  CCIfType<[f32], CCAssignToReg<[F0, F1]>>
+]>;
+
+//===----------------------------------------------------------------------===//
 // Mips FastCC Calling Convention
 //===----------------------------------------------------------------------===//
 def CC_MipsO32_FastCC : CallingConv<[
@@ -282,6 +314,7 @@ def CC_Mips_FastCC : CallingConv<[
 //===----------------------------------------------------------------------===//
 
 def RetCC_Mips : CallingConv<[
+  CCIfSubtarget<"isABI_EABI()", CCDelegateTo<RetCC_MipsEABI>>,
   CCIfSubtarget<"isABI_N32()", CCDelegateTo<RetCC_MipsN>>,
   CCIfSubtarget<"isABI_N64()", CCDelegateTo<RetCC_MipsN>>,
   CCDelegateTo<RetCC_MipsO32>
@@ -289,6 +322,7 @@ def RetCC_Mips : CallingConv<[
 
 def CC_Mips_ByVal : CallingConv<[
   CCIfSubtarget<"isABI_O32()", CCIfByVal<CCPassByVal<4, 4>>>,
+  CCIfSubtarget<"isABI_EABI()", CCIfByVal<CCPassByVal<4, 4>>>,
   CCIfByVal<CCPassByVal<8, 8>>
 ]>;
 
@@ -325,6 +359,7 @@ def CC_Mips_FixedArg : CallingConv<[
   CCIfCC<"CallingConv::Fast", CCDelegateTo<CC_Mips_FastCC>>,
 
   CCIfSubtarget<"isABI_O32()", CCIfSubtargetNot<"isGP64bit()", CCDelegateTo<CC_MipsO32_FP>>>,
+  CCIfSubtarget<"isABI_EABI()", CCDelegateTo<CC_MipsEABI>>,
   CCDelegateTo<CC_MipsN>
 ]>;
 
@@ -332,6 +367,7 @@ def CC_Mips_VarArg : CallingConv<[
   CCIfByVal<CCDelegateTo<CC_Mips_ByVal>>,
 
   CCIfSubtarget<"isABI_O32()", CCDelegateTo<CC_MipsO32_FP>>,
+  CCIfSubtarget<"isABI_EABI()", CCDelegateTo<CC_MipsEABI>>,
   CCDelegateTo<CC_MipsN_VarArg>
 ]>;
 

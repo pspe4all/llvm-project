@@ -895,7 +895,7 @@ bool MipsDelaySlotFiller::searchRange(MachineBasicBlock &MBB, IterTy Begin,
 
     // In mips1-4, should not put mflo into the delay slot for the return.
     if ((IsMFLOMFHI(CurrI->getOpcode())) &&
-        (!STI.hasMips32() && !STI.hasMips5()))
+        (!STI.hasMips32() && !STI.hasMips5() && !STI.isAllegrex()))
       continue;
 
     // This is complicated by the tail call optimization. For non-PIC code

@@ -56,8 +56,8 @@ static constexpr llvm::StringLiteral ValidCPUNames[] = {
     {"mips1"},  {"mips2"},    {"mips3"},    {"mips4"},    {"mips5"},
     {"mips32"}, {"mips32r2"}, {"mips32r3"}, {"mips32r5"}, {"mips32r6"},
     {"mips64"}, {"mips64r2"}, {"mips64r3"}, {"mips64r5"}, {"mips64r6"},
-    {"octeon"}, {"octeon+"},  {"p5600"},    {"r5900"},    {"i6400"},
-    {"i6500"}};
+    {"octeon"}, {"octeon+"},  {"p5600"},    {"r5900"},    {"allegrex"},
+    {"i6400"},  {"i6500"}};
 
 bool MipsTargetInfo::isValidCPUName(StringRef Name) const {
   return llvm::is_contained(ValidCPUNames, Name);
@@ -96,6 +96,9 @@ void MipsTargetInfo::getTargetDefines(const LangOptions &Opts,
   if (ABI == "o32") {
     Builder.defineMacro("__mips", "32");
     Builder.defineMacro("_MIPS_ISA", "_MIPS_ISA_MIPS32");
+  } else if (ABI == "eabi") {
+    Builder.defineMacro("__mips", "2");
+    Builder.defineMacro("_MIPS_ISA", "_MIPS_ISA_MIPS2");
   } else {
     Builder.defineMacro("__mips", "64");
     Builder.defineMacro("__mips64");
@@ -105,7 +108,7 @@ void MipsTargetInfo::getTargetDefines(const LangOptions &Opts,
 
   const std::string ISARev = std::to_string(getISARev());
 
-  if (!ISARev.empty())
+  if (!ISARev.empty() && ABI != "eabi")
     Builder.defineMacro("__mips_isa_rev", ISARev);
 
   if (ABI == "o32") {
@@ -120,6 +123,8 @@ void MipsTargetInfo::getTargetDefines(const LangOptions &Opts,
     Builder.defineMacro("__mips_n64");
     Builder.defineMacro("_ABI64", "3");
     Builder.defineMacro("_MIPS_SIM", "_ABI64");
+  } else if (ABI == "eabi") {
+    Builder.defineMacro("__mips_eabi");
   } else
     llvm_unreachable("Invalid ABI.");
 
@@ -205,6 +210,16 @@ void MipsTargetInfo::getTargetDefines(const LangOptions &Opts,
     Builder.defineMacro("_MIPS_ARCH_OCTEONP");
   else
     Builder.defineMacro("_MIPS_ARCH_" + StringRef(CPU).upper());
+
+  // The names the PlayStation Portable toolchains define.
+  if (isAllegrexTriple(getTriple()) &&
+      getTriple().getOSAndEnvironmentName().starts_with("psp")) {
+    DefineStd(Builder, "psp", Opts);
+    Builder.defineMacro("__PSP__");
+    Builder.defineMacro("_PSP");
+    if (Opts.GNUMode)
+      Builder.defineMacro("PSP");
+  }
 
   if (StringRef(CPU).starts_with("octeon"))
     Builder.defineMacro("__OCTEON__");

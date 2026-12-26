@@ -51,17 +51,26 @@ public:
         UseIndirectJumpHazard(false), FPMode(FPXX) {
     TheCXXABI.set(TargetCXXABI::GenericMIPS);
 
-    if (Triple.isMIPS32())
+    if (isAllegrexTriple(Triple))
+      setABI("eabi");
+    else if (Triple.isMIPS32())
       setABI("o32");
     else if (Triple.isABIN32())
       setABI("n32");
     else
       setABI("n64");
 
-    CPU = ABI == "o32" ? "mips32r2" : "mips64r2";
+    if (isAllegrexTriple(Triple))
+      CPU = "allegrex";
+    else
+      CPU = ABI == "o32" ? "mips32r2" : "mips64r2";
 
     CanUseBSDABICalls = Triple.isOSFreeBSD() ||
                         Triple.isOSOpenBSD();
+  }
+
+  static bool isAllegrexTriple(const llvm::Triple &Triple) {
+    return Triple.getArchName().starts_with("mipsallegrex");
   }
 
   bool isIEEE754_2008Default() const {
@@ -72,7 +81,7 @@ public:
   enum FPModeEnum getDefaultFPMode() const {
     if (CPU == "mips32r6" || ABI == "n32" || ABI == "n64" || ABI == "64")
       return FP64;
-    else if (CPU == "mips1")
+    else if (CPU == "mips1" || CPU == "allegrex")
       return FP32;
     else
       return FPXX;
@@ -91,6 +100,13 @@ public:
       return true;
     }
 
+    if (Name == "eabi") {
+      setO32ABITypes();
+      // The stack is only aligned on 16 bytes; a 4x4 matrix is not worth more.
+      MaxVectorAlign = 128;
+      ABI = Name;
+      return true;
+    }
     if (Name == "n32") {
       setN32ABITypes();
       ABI = Name;
@@ -171,6 +187,8 @@ public:
       Features["mips64r2"] = Features["cnmips"] = true;
     else if (CPU == "octeon+")
       Features["mips64r2"] = Features["cnmips"] = Features["cnmipsp"] = true;
+    else if (CPU == "allegrex")
+      Features["allegrex"] = Features["single-float"] = true;
     else
       Features[CPU] = true;
     return TargetInfo::initFeatureMap(Features, Diags, CPU, FeaturesVec);
@@ -416,7 +434,7 @@ public:
         {{"gp"}, "$28"}, {{"sp", "$sp"}, "$29"}, {{"fp", "$fp"}, "$30"},
         {{"ra"}, "$31"}
     };
-    if (ABI == "o32")
+    if (ABI == "o32" || ABI == "eabi")
       return llvm::ArrayRef(O32RegAliases);
     return llvm::ArrayRef(NewABIRegAliases);
   }

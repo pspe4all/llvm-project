@@ -176,7 +176,7 @@ public:
 
   template <class PredicateLibrary>
   void setFpAbiFromPredicates(const PredicateLibrary &P) {
-    Is32BitABI = P.isABI_O32();
+    Is32BitABI = P.isABI_O32() || P.isABI_EABI();
 
     FpABI = FpABIKind::ANY;
     if (P.useSoftFloat())
@@ -185,7 +185,7 @@ public:
       FpABI = FpABIKind::SINGLE;
     else if (P.isABI_N32() || P.isABI_N64())
       FpABI = FpABIKind::S64;
-    else if (P.isABI_O32()) {
+    else if (P.isABI_O32() || P.isABI_EABI()) {
       if (P.isABI_FPXX())
         FpABI = FpABIKind::XX;
       else if (P.isFP64bit())

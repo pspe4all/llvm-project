@@ -194,6 +194,11 @@ def FeatureR5900 : SubtargetFeature<"r5900", "IsR5900", "true",
                                     [FeatureMips3, FeatureSingleFloat,
                                      FeatureFixR5900]>;
 
+def FeatureAllegrex
+    : SubtargetFeature<"allegrex", "IsAllegrex", "true",
+                       "Allegrex (PlayStation Portable) Support",
+                       [FeatureMips2, FeatureSingleFloat]>;
+
 def FeatureUseTCCInDIV : SubtargetFeature<
                                "use-tcc-in-div",
                                "UseTCCInDIV", "false",
@@ -256,6 +261,7 @@ include "MipsCombine.td"
 include "MipsScheduleI6400.td"
 include "MipsScheduleP5600.td"
 include "MipsScheduleGeneric.td"
+include "MipsScheduleAllegrex.td"
 
 defm : RemapAllTargetPseudoPointerOperands<mips_ptr_rc>;
 
@@ -304,6 +310,7 @@ def : Proc<"octeon", [FeatureMips64r2, FeatureCnMips]>;
 def : Proc<"octeon+", [FeatureMips64r2, FeatureCnMips, FeatureCnMipsP]>;
 def : ProcessorModel<"p5600", MipsP5600Model, [ImplP5600]>;
 def : Proc<"r5900", [FeatureR5900]>;
+def : ProcessorModel<"allegrex", MipsAllegrexModel, [FeatureAllegrex]>;
 def : ProcessorModel<"i6400", MipsI6400Model, [ImplI6400]>;
 def : ProcessorModel<"i6500", MipsI6400Model, [ImplI6500]>;
 

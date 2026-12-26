@@ -820,7 +820,8 @@ bool MipsBranchExpansion::handleSlot(Pred Predicate, Safe SafeInSlot) {
 bool MipsBranchExpansion::handleMFLO() {
   // mips1-4 require a minimum of 2 instructions between a mflo/mfhi
   // and the next mul/div instruction.
-  if (STI->hasMips32() || STI->hasMips5())
+  // The Allegrex waits by itself.
+  if (STI->hasMips32() || STI->hasMips5() || STI->isAllegrex())
     return false;
 
   return handleMFLOSlot(
@@ -846,6 +847,22 @@ bool MipsBranchExpansion::handleFPUDelaySlot() {
   // FPU delay slots are only defined for MIPS3 and below.
   if (STI->hasMips32() || STI->hasMips4())
     return false;
+
+  // The Allegrex only needs an instruction between a comparison and the branch
+  // that tests it.
+  if (STI->isAllegrex())
+    return handleSlot(
+        [](auto &I) -> bool { return I.getOpcode() == Mips::FCMP_S32; },
+        [](auto &IInSlot, auto &I) -> bool {
+          switch (IInSlot.getOpcode()) {
+          case Mips::BC1F:
+          case Mips::BC1FL:
+          case Mips::BC1T:
+          case Mips::BC1TL:
+            return false;
+          }
+          return !IInSlot.isInlineAsm();
+        });
 
   return handleSlot([this](auto &I) -> bool { return TII->HasFPUDelaySlot(I); },
                     [this](auto &IInSlot, auto &I) -> bool {

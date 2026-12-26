@@ -923,6 +923,8 @@ MipsTargetELFStreamer::MipsTargetELFStreamer(MCStreamer &S,
     EFlags |= ELF::EF_MIPS_MACH_OCTEON;
   else if (Features[Mips::FeatureR5900])
     EFlags |= ELF::EF_MIPS_MACH_5900;
+  else if (Features[Mips::FeatureAllegrex])
+    EFlags |= Mips::EF_MIPS_MACH_ALLEGREX_PSPDEV;
 
   // Other options.
   if (Features[Mips::FeatureNaN2008])
@@ -989,6 +991,8 @@ void MipsTargetELFStreamer::finish() {
     EFlags |= ELF::EF_MIPS_ABI_O32;
   else if (getABI().IsN32())
     EFlags |= ELF::EF_MIPS_ABI2;
+  else if (getABI().IsEABI())
+    EFlags |= ELF::EF_MIPS_ABI_EABI32;
 
   if (Features[Mips::FeatureGP64Bit]) {
     if (getABI().IsO32())

@@ -126,6 +126,9 @@ class MipsSubtarget : public MipsGenSubtargetInfo {
   // IsR5900 - CPU is R5900 (PlayStation 2 Emotion Engine).
   bool IsR5900;
 
+  // IsAllegrex - CPU is Allegrex (PlayStation Portable).
+  bool IsAllegrex;
+
   // FixR5900 - Enable R5900 short loop erratum fix.
   bool FixR5900;
 
@@ -249,6 +252,7 @@ public:
   bool isABI_N64() const;
   bool isABI_N32() const;
   bool isABI_O32() const;
+  bool isABI_EABI() const;
   const MipsABIInfo &getABI() const;
   bool isABI_FPXX() const { return isABI_O32() && IsFPXX; }
 
@@ -301,6 +305,14 @@ public:
   bool hasCnMips() const { return HasCnMips; }
   bool hasCnMipsP() const { return HasCnMipsP; }
   bool isR5900() const { return IsR5900; }
+  bool isAllegrex() const { return IsAllegrex; }
+  /// Has ext, ins, seb, seh, wsbh, rotr and rotrv: the integer instructions of
+  /// MIPS32r2 that the Allegrex has too, with the same encodings.
+  bool hasMips32r2Int() const { return hasMips32r2() || isAllegrex(); }
+  /// Has movz and movn on general registers.
+  bool hasMovzMovn() const {
+    return hasMips4() || hasMips32() || isAllegrex();
+  }
   bool fixR5900() const { return FixR5900; }
 
   bool isLittle() const { return IsLittle; }
@@ -317,7 +329,8 @@ public:
   bool isPTR64bit() const { return IsPTR64bit; }
   bool isPTR32bit() const { return !IsPTR64bit; }
   bool hasSym32() const {
-    return (HasSym32 && isABI_N64()) || isABI_N32() || isABI_O32();
+    return (HasSym32 && isABI_N64()) || isABI_N32() || isABI_O32() ||
+           isABI_EABI();
   }
   bool isSingleFloat() const { return IsSingleFloat; }
   bool isTargetCOFF() const { return TargetTriple.isOSBinFormatCOFF(); }
@@ -371,7 +384,7 @@ public:
   }
 
   /// Features related to the presence of specific instructions.
-  bool hasExtractInsert() const { return !inMips16Mode() && hasMips32r2(); }
+  bool hasExtractInsert() const { return !inMips16Mode() && hasMips32r2Int(); }
   bool hasMTHC1() const { return hasMips32r2(); }
 
   bool allowMixed16_32() const { return inMips16ModeDefault() |

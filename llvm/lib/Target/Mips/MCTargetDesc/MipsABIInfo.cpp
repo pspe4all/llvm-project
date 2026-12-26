@@ -28,6 +28,10 @@ cl::opt<bool>
 namespace {
 static const MCPhysReg O32IntRegs[4] = {Mips::A0, Mips::A1, Mips::A2, Mips::A3};
 
+static const MCPhysReg EABIIntRegs[8] = {Mips::A0, Mips::A1, Mips::A2,
+                                         Mips::A3, Mips::T0, Mips::T1,
+                                         Mips::T2, Mips::T3};
+
 static const MCPhysReg Mips64IntRegs[8] = {
     Mips::A0_64, Mips::A1_64, Mips::A2_64, Mips::A3_64,
     Mips::T0_64, Mips::T1_64, Mips::T2_64, Mips::T3_64};
@@ -36,6 +40,8 @@ static const MCPhysReg Mips64IntRegs[8] = {
 ArrayRef<MCPhysReg> MipsABIInfo::GetByValArgRegs() const {
   if (IsO32())
     return ArrayRef(O32IntRegs);
+  if (IsEABI())
+    return ArrayRef(EABIIntRegs);
   if (IsN32() || IsN64())
     return ArrayRef(Mips64IntRegs);
   llvm_unreachable("Unhandled ABI");
@@ -48,6 +54,8 @@ ArrayRef<MCPhysReg> MipsABIInfo::getVarArgRegs(bool isGP64bit) const {
     else
       return ArrayRef(O32IntRegs);
   }
+  if (IsEABI())
+    return ArrayRef(EABIIntRegs);
   if (IsN32() || IsN64())
     return ArrayRef(Mips64IntRegs);
   llvm_unreachable("Unhandled ABI");
@@ -56,7 +64,7 @@ ArrayRef<MCPhysReg> MipsABIInfo::getVarArgRegs(bool isGP64bit) const {
 unsigned MipsABIInfo::GetCalleeAllocdArgSizeInBytes(CallingConv::ID CC) const {
   if (IsO32())
     return CC != CallingConv::Fast ? 16 : 0;
-  if (IsN32() || IsN64())
+  if (IsN32() || IsN64() || IsEABI())
     return 0;
   llvm_unreachable("Unhandled ABI");
 }
@@ -68,12 +76,16 @@ MipsABIInfo MipsABIInfo::computeTargetABI(const Triple &TT, StringRef ABIName) {
     return MipsABIInfo::N32();
   if (ABIName.starts_with("n64"))
     return MipsABIInfo::N64();
+  if (ABIName.starts_with("eabi"))
+    return MipsABIInfo::EABI();
   if (TT.isABIN32())
     return MipsABIInfo::N32();
   assert(ABIName.empty() && "Unknown ABI option for MIPS");
 
   if (TT.isMIPS64())
     return MipsABIInfo::N64();
+  if (TT.getArchName().starts_with("mipsallegrex"))
+    return MipsABIInfo::EABI();
   return MipsABIInfo::O32();
 }
 
