@@ -117,6 +117,9 @@ class MipsSubtarget : public MipsGenSubtargetInfo {
   // HasVFPU - Processor has a vector floating point unit.
   bool HasVFPU;
 
+  // UseVFPUFloat - A float is in a register of the VFPU, not of the FPU.
+  bool UseVFPUFloat = false;
+
   // CPU supports cnMIPS (Cavium Networks Octeon CPU).
   bool HasCnMips;
 
@@ -335,7 +338,10 @@ public:
   bool isSingleFloat() const { return IsSingleFloat; }
   bool isTargetCOFF() const { return TargetTriple.isOSBinFormatCOFF(); }
   bool isTargetELF() const { return TargetTriple.isOSBinFormatELF(); }
+  /// The numbers of a vector or of a matrix live and die apart.
+  bool enableSubRegLiveness() const override { return hasVFPU(); }
   bool hasVFPU() const { return HasVFPU; }
+  bool useVFPUFloat() const { return UseVFPUFloat; }
   bool inMips16Mode() const { return InMips16Mode; }
   bool inMips16ModeDefault() const {
     return InMips16Mode;

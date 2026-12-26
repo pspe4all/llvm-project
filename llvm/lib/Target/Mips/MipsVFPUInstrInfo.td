@@ -15,6 +15,8 @@
 def HasVFPU : Predicate<"Subtarget->hasVFPU()">,
               AssemblerPredicate<(all_of FeatureVFPU)>;
 
+def UseVFPUFloat : Predicate<"Subtarget->useVFPUFloat()">;
+
 class ISA_VFPU {
   list<Predicate> InsnPredicates = [HasVFPU];
   list<Predicate> EncodingPredicates = [HasStdEnc];
@@ -96,6 +98,19 @@ def vfpu_control : Operand<i32> {
 // Formats
 //===----------------------------------------------------------------------===//
 
+// From a pseudo to the instruction that it becomes
+class VFPURel {
+  string VFPUName;
+  string VFPUKind;
+}
+def getVFPUInstruction : InstrMapping {
+  let FilterClass = "VFPURel";
+  let RowFields = ["VFPUName"];
+  let ColFields = ["VFPUKind"];
+  let KeyCol = ["pseudo"];
+  let ValueCols = [["real"]];
+}
+
 // base has the bits that never change
 class VFPUInst<bits<32> base, dag outs, dag ins, string asmstr, string name>
     : InstSE<outs, ins, asmstr, [], FrmOther, name>, ISA_VFPU {
@@ -126,7 +141,9 @@ defvar PTQ = [VFPU_P, VFPU_T, VFPU_Q];
 class VFPU3<bits<32> base, string name, VFPUSize z, RegisterOperand d,
             RegisterOperand s, RegisterOperand t>
     : VFPUInst<!or(base, z.Bits), (outs d:$vd), (ins s:$vs, t:$vt),
-               name#"."#z.Suffix#"\t$vd, $vs, $vt", name#"."#z.Suffix> {
+               name#"."#z.Suffix#"\t$vd, $vs, $vt", name#"."#z.Suffix>, VFPURel {
+  let VFPUName = name#"."#z.Suffix;
+  let VFPUKind = "real";
   bits<7> vd;
   bits<7> vs;
   bits<7> vt;
@@ -137,7 +154,9 @@ class VFPU3<bits<32> base, string name, VFPUSize z, RegisterOperand d,
 class VFPU2<bits<32> base, string name, VFPUSize z, RegisterOperand d,
             RegisterOperand s>
     : VFPUInst<!or(base, z.Bits), (outs d:$vd), (ins s:$vs),
-               name#"."#z.Suffix#"\t$vd, $vs", name#"."#z.Suffix> {
+               name#"."#z.Suffix#"\t$vd, $vs", name#"."#z.Suffix>, VFPURel {
+  let VFPUName = name#"."#z.Suffix;
+  let VFPUKind = "real";
   bits<7> vd;
   bits<7> vs;
   let Inst{6-0} = vd;
@@ -200,8 +219,11 @@ foreach z = PTQ in {
 }
 def VCRS_T : VFPU3<0x66800000, "vcrs", VFPU_T, VTOpnd, VTOpnd, VTOpnd>;
 def VDET_P : VFPU3<0x67000000, "vdet", VFPU_P, VSOpnd, VPOpnd, VPOpnd>;
+// These write their result before they have read all their sources.
+let Constraints = "@earlyclobber $vd" in {
 def VCRSP_T : VFPU3<0xF2800000, "vcrsp", VFPU_T, VTOpnd, VTOpnd, VTOpnd>;
 def VQMUL_Q : VFPU3<0xF2800000, "vqmul", VFPU_Q, VQOpnd, VQOpnd, VQOpnd>;
+}
 
 defm VMOV : VFPU2s<0xD0000000, "vmov">;
 defm VABS : VFPU2s<0xD0010000, "vabs">;
@@ -339,6 +361,7 @@ foreach z = PTQ in {
   def VMIDT_#n : VFPU1<0xF3830000, "vmidt", z, z.M>;
   def VMZERO_#n : VFPU1<0xF3860000, "vmzero", z, z.M>;
   def VMONE_#n : VFPU1<0xF3870000, "vmone", z, z.M>;
+  let Constraints = "@earlyclobber $vd" in
   def VROT_#n : VFPU2I<0xF3A00000, "vrot", z, z.V, VSOpnd, vfpu_rot>;
 }
 // The rows of the matrix are what multiplies the vector: M000 gives its

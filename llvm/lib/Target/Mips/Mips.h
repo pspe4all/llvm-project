@@ -52,6 +52,8 @@ FunctionPass *createMipsPreLegalizeCombiner();
 FunctionPass *createMipsPostLegalizeCombiner(bool IsOptNone);
 FunctionPass *createMipsMulMulBugPass();
 FunctionPass *createMipsSetMachineRegisterFlagsPass();
+FunctionPass *createMipsVFPUFoldPrefixesPass();
+FunctionPass *createMipsVFPUExpandPass();
 
 InstructionSelector *
 createMipsInstructionSelector(const MipsTargetMachine &, const MipsSubtarget &,
@@ -66,6 +68,8 @@ void initializeMipsMulMulBugFixPass(PassRegistry &);
 void initializeMipsPostLegalizerCombinerPass(PassRegistry &);
 void initializeMipsPreLegalizerCombinerPass(PassRegistry &);
 void initializeMipsSetMachineRegisterFlagsPass(PassRegistry &);
+void initializeMipsVFPUFoldPrefixesPass(PassRegistry &);
+void initializeMipsVFPUExpandPass(PassRegistry &);
 } // namespace llvm
 
 #endif

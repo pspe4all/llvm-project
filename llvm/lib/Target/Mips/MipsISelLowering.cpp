@@ -95,6 +95,28 @@ static const MCPhysReg Mips64DPRegs[8] = {
   Mips::D16_64, Mips::D17_64, Mips::D18_64, Mips::D19_64
 };
 
+/// The type of an argument in the registers of the VFPU. A vector of 3 numbers
+/// has the size and the place of one of 4.
+static MVT getVFPUArgumentType(const MipsSubtarget &Subtarget, EVT VT) {
+  if (!Subtarget.hasVFPU() || !Subtarget.isABI_EABI() || !VT.isSimple())
+    return MVT::INVALID_SIMPLE_VALUE_TYPE;
+  switch (VT.getSimpleVT().SimpleTy) {
+  case MVT::v3f32:
+    return MVT::v4f32;
+  case MVT::v3i32:
+    return MVT::v4i32;
+  case MVT::v2f32:
+  case MVT::v2i32:
+  case MVT::v4f32:
+  case MVT::v4i32:
+  case MVT::v16f32:
+  case MVT::v16i32:
+    return VT.getSimpleVT();
+  default:
+    return MVT::INVALID_SIMPLE_VALUE_TYPE;
+  }
+}
+
 // The MIPS MSA ABI passes vector arguments in the integer register set.
 // The number of integer registers used is dependant on the ABI used.
 MVT MipsTargetLowering::getRegisterTypeForCallingConv(LLVMContext &Context,
@@ -102,6 +124,9 @@ MVT MipsTargetLowering::getRegisterTypeForCallingConv(LLVMContext &Context,
                                                       EVT VT) const {
   if (!VT.isVector())
     return getRegisterType(Context, VT);
+
+  if (MVT Type = getVFPUArgumentType(Subtarget, VT); Type.isValid())
+    return Type;
 
   if (VT.isPow2VectorType() && VT.getVectorElementType().isRound())
     return Subtarget.isABI_O32() || Subtarget.isABI_EABI() ||
@@ -115,6 +140,8 @@ unsigned MipsTargetLowering::getNumRegistersForCallingConv(LLVMContext &Context,
                                                            CallingConv::ID CC,
                                                            EVT VT) const {
   if (VT.isVector()) {
+    if (getVFPUArgumentType(Subtarget, VT).isValid())
+      return 1;
     if (VT.isPow2VectorType() && VT.getVectorElementType().isRound())
       return divideCeil(VT.getSizeInBits(), Subtarget.isABI_O32() || Subtarget.isABI_EABI() ? 32 : 64);
     return VT.getVectorNumElements() *
@@ -126,6 +153,10 @@ unsigned MipsTargetLowering::getNumRegistersForCallingConv(LLVMContext &Context,
 unsigned MipsTargetLowering::getVectorTypeBreakdownForCallingConv(
     LLVMContext &Context, CallingConv::ID CC, EVT VT, EVT &IntermediateVT,
     unsigned &NumIntermediates, MVT &RegisterVT) const {
+  if (MVT Type = getVFPUArgumentType(Subtarget, VT); Type.isValid()) {
+    IntermediateVT = RegisterVT = Type;
+    return NumIntermediates = 1;
+  }
   if (VT.isPow2VectorType() && VT.getVectorElementType().isRound()) {
     IntermediateVT = getRegisterTypeForCallingConv(Context, CC, VT);
     RegisterVT = IntermediateVT.getSimpleVT();
@@ -1471,6 +1502,12 @@ MipsTargetLowering::EmitInstrWithCustomInserter(MachineInstr &MI,
   case Mips::PseudoSELECT_S:
   case Mips::PseudoSELECT_D32:
   case Mips::PseudoSELECT_D64:
+  case Mips::PseudoSELECT_VS:
+  case Mips::PseudoSELECT_VP:
+  case Mips::PseudoSELECT_VT:
+  case Mips::PseudoSELECT_VQ:
+  case Mips::PseudoSELECT_VM3:
+  case Mips::PseudoSELECT_VM4:
     return emitPseudoSELECT(MI, BB, false, Mips::BNE);
   case Mips::PseudoSELECTFP_F_I:
   case Mips::PseudoSELECTFP_F_I64:
@@ -3157,6 +3194,46 @@ static bool CC_MipsO32_FP64(unsigned ValNo, MVT ValVT, MVT LocVT,
                                         CCState &State);
 
 #define GET_CALLING_CONV_IMPL
+/// The arguments of the VFPU. Each takes the next column of M000 to M300, or the
+/// next of these matrices. What is skipped is lost, and when one does not fit,
+/// it goes on the stack with all those that follow.
+static bool CC_MipsEABI_VFPU(unsigned ValNo, MVT ValVT, MVT LocVT,
+                             CCValAssign::LocInfo LocInfo,
+                             ISD::ArgFlagsTy ArgFlags, CCState &State) {
+  static const MCPhysReg Columns[] = {
+      Mips::C000_Q, Mips::C010_Q, Mips::C020_Q, Mips::C030_Q,
+      Mips::C100_Q, Mips::C110_Q, Mips::C120_Q, Mips::C130_Q,
+      Mips::C200_Q, Mips::C210_Q, Mips::C220_Q, Mips::C230_Q,
+      Mips::C300_Q, Mips::C310_Q, Mips::C320_Q, Mips::C330_Q};
+  static const MCPhysReg Pairs[] = {
+      Mips::C000_P, Mips::C010_P, Mips::C020_P, Mips::C030_P,
+      Mips::C100_P, Mips::C110_P, Mips::C120_P, Mips::C130_P,
+      Mips::C200_P, Mips::C210_P, Mips::C220_P, Mips::C230_P,
+      Mips::C300_P, Mips::C310_P, Mips::C320_P, Mips::C330_P};
+  static const MCPhysReg Matrices[] = {Mips::M000_Q, Mips::M100_Q, Mips::M200_Q,
+                                       Mips::M300_Q};
+
+  unsigned Size = LocVT.getFixedSizeInBits() / 8;
+  unsigned Count = Size == 64 ? 4 : 1;
+  unsigned First = alignTo(State.getFirstUnallocated(Columns), Count);
+  if (First + Count <= std::size(Columns)) {
+    for (unsigned I = State.getFirstUnallocated(Columns); I != First + Count;
+         ++I)
+      State.AllocateReg(Columns[I]);
+    MCPhysReg Reg = Size == 64  ? Matrices[First / 4]
+                    : Size == 8 ? Pairs[First]
+                                : Columns[First];
+    State.addLoc(CCValAssign::getReg(ValNo, ValVT, Reg, LocVT, LocInfo));
+    return true;
+  }
+  for (MCPhysReg Reg : Columns)
+    State.AllocateReg(Reg);
+  State.addLoc(CCValAssign::getMem(
+      ValNo, ValVT, State.AllocateStack(Size, Align(Size == 8 ? 8 : 16)), LocVT,
+      LocInfo));
+  return true;
+}
+
 #include "MipsGenCallingConv.inc"
 
  CCAssignFn *MipsTargetLowering::CCAssignFnForCall() const{
@@ -3178,7 +3255,11 @@ SDValue MipsTargetLowering::passArgOnStack(SDValue StackPtr, unsigned Offset,
     SDValue PtrOff =
         DAG.getNode(ISD::ADD, DL, getPointerTy(DAG.getDataLayout()), StackPtr,
                     DAG.getIntPtrConstant(Offset, DL));
-    return DAG.getStore(Chain, DL, Arg, PtrOff, MachinePointerInfo());
+    return DAG.getStore(
+        Chain, DL, Arg, PtrOff, MachinePointerInfo(),
+        Arg.getValueType().isVector()
+            ? MaybeAlign(Arg.getValueType().getStoreSize() == 8 ? 8 : 16)
+            : MaybeAlign());
   }
 
   MachineFrameInfo &MFI = DAG.getMachineFunction().getFrameInfo();
@@ -3230,6 +3311,11 @@ void MipsTargetLowering::getOpndList(
   const uint32_t *Mask =
       TRI->getCallPreservedMask(CLI.DAG.getMachineFunction(), CLI.CallConv);
   assert(Mask && "Missing call preserved mask for calling convention");
+  // setjmp returns a second time without the registers of the VFPU, which
+  // longjmp does not know. Those that this function must keep are then in its
+  // frame, and no value is in them across the call.
+  if (Subtarget.hasVFPU() && CLI.CB && CLI.CB->hasFnAttr(Attribute::ReturnsTwice))
+    Mask = MipsRegisterInfo::getNoVFPUPreservedMask();
   if (Subtarget.inMips16HardFloat()) {
     if (GlobalAddressSDNode *G = dyn_cast<GlobalAddressSDNode>(CLI.Callee)) {
       StringRef Sym = G->getGlobal()->getName();
@@ -3904,7 +3990,9 @@ SDValue MipsTargetLowering::LowerFormalArguments(
       SDValue FIN = DAG.getFrameIndex(FI, getPointerTy(DAG.getDataLayout()));
       SDValue ArgValue = DAG.getLoad(
           LocVT, DL, Chain, FIN,
-          MachinePointerInfo::getFixedStack(DAG.getMachineFunction(), FI));
+          MachinePointerInfo::getFixedStack(DAG.getMachineFunction(), FI),
+          LocVT.isVector() ? MaybeAlign(LocVT.getStoreSize() == 8 ? 8 : 16)
+                           : MaybeAlign());
       OutChains.push_back(ArgValue.getValue(1));
 
       ArgValue =
@@ -4116,6 +4204,10 @@ MipsTargetLowering::getConstraintType(StringRef Constraint) const {
       case 'l':
       case 'x':
         return C_RegisterClass;
+      case 'C':
+        if (Subtarget.hasVFPU())
+          return C_RegisterClass;
+        break;
       case 'R':
         return C_Memory;
     }
@@ -4337,6 +4429,14 @@ MipsTargetLowering::getRegForInlineAsmConstraint(const TargetRegisterInfo *TRI,
         return std::make_pair(0U, &Mips::AFGR64RegClass);
       }
       break;
+    case 'C': // VFPU register
+      if (!Subtarget.hasVFPU())
+        break;
+      if (VT == MVT::f32 || VT == MVT::i32 || VT == MVT::v1f32)
+        return std::make_pair(0U, &Mips::VFPR_SRegClass);
+      if (VT.isVector() && isTypeLegal(VT))
+        return std::make_pair(0U, getRegClassFor(VT));
+      break;
     case 'c': // register suitable for indirect jump
       if (VT == MVT::i32)
         return std::make_pair((unsigned)Mips::T9, &Mips::GPR32RegClass);
@@ -4354,6 +4454,24 @@ MipsTargetLowering::getRegForInlineAsmConstraint(const TargetRegisterInfo *TRI,
       // Fixme: Not triggering the use of both hi and low
       // This will generate an error message
       return std::make_pair(0U, nullptr);
+    }
+  }
+
+  // A register of the VFPU by its name: {S000}, {C010}, {M400}. The size is the
+  // largest, unless a type says it.
+  if (Subtarget.hasVFPU() && Constraint.size() == 6 && Constraint[0] == '{') {
+    std::string Name = Constraint.slice(1, 5).upper();
+    static const TargetRegisterClass *const AllClasses[] = {
+        &Mips::VFPR_SRegClass, &Mips::VFPR_M4RegClass, &Mips::VFPR_M3RegClass,
+        &Mips::VFPR_QRegClass, &Mips::VFPR_TRegClass,  &Mips::VFPR_PRegClass};
+    for (const TargetRegisterClass *RC : AllClasses) {
+      if (VT != MVT::Other && !TRI->isTypeLegalForClass(*RC, VT) &&
+          !(RC == &Mips::VFPR_SRegClass && VT == MVT::i32))
+        continue;
+      for (MCPhysReg Reg : *RC)
+        if (StringRef(MipsInstPrinter::getRegisterName(Reg)).split('.').first ==
+            Name)
+          return std::make_pair(unsigned(Reg), RC);
     }
   }
 
@@ -4504,6 +4622,13 @@ EVT MipsTargetLowering::getOptimalMemOpType(
 
 bool MipsTargetLowering::isFPImmLegal(const APFloat &Imm, EVT VT,
                                       bool ForCodeSize) const {
+  if (Subtarget.useVFPUFloat() && VT == MVT::f32) {
+    // vfim.s
+    APFloat Half = Imm;
+    bool Lost;
+    Half.convert(APFloat::IEEEhalf(), APFloat::rmNearestTiesToEven, &Lost);
+    return !Lost && !Half.isDenormal() && !Half.isNaN();
+  }
   if (VT != MVT::f32 && VT != MVT::f64)
     return false;
   if (Imm.isNegZero())

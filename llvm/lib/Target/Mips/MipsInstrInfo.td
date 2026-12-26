@@ -3503,3 +3503,4 @@ include "MicroMipsDSPInstrInfo.td"
 include "MipsAllegrexInstrInfo.td"
 // Its vector unit
 include "MipsVFPUInstrInfo.td"
+include "MipsVFPUCodeGen.td"

@@ -11,6 +11,7 @@
 //===----------------------------------------------------------------------===//
 
 #include "MipsMCCodeEmitter.h"
+#include "MipsVFPU.h"
 #include "MCTargetDesc/MipsBaseInfo.h"
 #include "MCTargetDesc/MipsFixupKinds.h"
 #include "MCTargetDesc/MipsMCAsmInfo.h"
@@ -957,7 +958,12 @@ MipsMCCodeEmitter::getUImmWithOffsetEncoding(const MCInst &MI, unsigned OpNo,
 unsigned MipsMCCodeEmitter::getVFPUTransposedEncoding(
     const MCInst &MI, unsigned OpNo, SmallVectorImpl<MCFixup> &Fixups,
     const MCSubtargetInfo &STI) const {
-  return getMachineOpValue(MI, MI.getOperand(OpNo), Fixups, STI) ^ 0x20;
+  MCRegister Reg = MI.getOperand(OpNo).getReg();
+  const MCRegisterInfo &MRI = *Ctx.getRegisterInfo();
+  unsigned Size = MRI.getRegClass(Mips::VFPR_ME2RegClassID).contains(Reg)   ? 2
+                  : MRI.getRegClass(Mips::VFPR_ME3RegClassID).contains(Reg) ? 3
+                                                                            : 4;
+  return MipsVFPU::getTransposedMatrix(MRI.getEncodingValue(Reg), Size);
 }
 
 unsigned

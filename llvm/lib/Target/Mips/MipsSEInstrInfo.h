@@ -83,6 +83,10 @@ protected:
   isCopyInstrImpl(const MachineInstr &MI) const override;
 
 private:
+  bool copyVFPURegister(MachineBasicBlock &MBB, MachineBasicBlock::iterator I,
+                        const DebugLoc &DL, Register DestReg, Register SrcReg,
+                        bool KillSrc) const;
+
   unsigned getAnalyzableBrOpc(unsigned Opc) const override;
 
   void expandRetRA(MachineBasicBlock &MBB, MachineBasicBlock::iterator I) const;

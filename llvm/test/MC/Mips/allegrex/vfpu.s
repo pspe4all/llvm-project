@@ -122,3 +122,12 @@
 # CHECK: vsync
   vsync
 label:
+
+# A transposed matrix starts at a row and a column that change places in its
+# encoding. The first matrix of vmmul has the encoding of the other name.
+# CHECK: vmmov.p M000, E020 # encoding: [0x80,0x60,0x80,0xf3]
+  vmmov.p M000, E020
+# CHECK: vmmov.t M000, E001 # encoding: [0x00,0xa1,0x80,0xf3]
+  vmmov.t M000, E001
+# CHECK: vmmul.p M000, M020, E002 # encoding: [0x80,0x60,0x22,0xf0]
+  vmmul.p M000, M020, E002

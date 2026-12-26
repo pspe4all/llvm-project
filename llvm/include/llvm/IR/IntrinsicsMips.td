@@ -1782,3 +1782,147 @@ def int_mips_xor_v : ClangBuiltin<"__builtin_msa_xor_v">,
 def int_mips_xori_b : ClangBuiltin<"__builtin_msa_xori_b">,
   Intrinsic<[llvm_v16i8_ty], [llvm_v16i8_ty, llvm_i32_ty], [IntrNoMem, ImmArg<ArgIndex<1>>]>;
 }
+
+//===----------------------------------------------------------------------===//
+// The VFPU of the Allegrex
+//
+// One number is a <1 x float>, also when it holds an integer or several small
+// things, because this is what is in a register of the VFPU: a float is in the
+// FPU. The names are those of the instructions.
+
+class VFPUIntrinsic<LLVMType result, list<LLVMType> args,
+                    list<int> constants = []>
+    : Intrinsic<[result], args,
+                !listconcat([IntrNoMem, IntrSpeculatable, IntrWillReturn],
+                            !foreach(i, constants, ImmArg<ArgIndex<i>>))>;
+
+let TargetPrefix = "mips" in {
+
+foreach z = [["s", "llvm_v1f32_ty", "llvm_v1f32_ty"],
+             ["p", "llvm_v2f32_ty", "llvm_v2i32_ty"],
+             ["t", "llvm_v3f32_ty", "llvm_v3i32_ty"],
+             ["q", "llvm_v4f32_ty", "llvm_v4i32_ty"]] in {
+  defvar s = z[0];
+  defvar vt = !cast<LLVMType>(z[1]);
+  defvar ivt = !cast<LLVMType>(z[2]);
+  foreach op = ["vrcp", "vrsq", "vsin", "vcos", "vexp2", "vlog2", "vsqrt",
+                "vasin", "vnrcp", "vnsin", "vrexp2", "vocp", "vsgn", "vsat0",
+                "vsat1"] in
+    def int_mips_vfpu_#op#_#s : VFPUIntrinsic<vt, [vt]>;
+  foreach op = ["vmin", "vmax", "vscmp", "vsge", "vslt"] in
+    def int_mips_vfpu_#op#_#s : VFPUIntrinsic<vt, [vt, vt]>;
+  foreach op = ["vf2in", "vf2iz", "vf2iu", "vf2id"] in
+    def int_mips_vfpu_#op#_#s : VFPUIntrinsic<ivt, [vt, llvm_i32_ty], [1]>;
+  def int_mips_vfpu_vi2f_#s : VFPUIntrinsic<vt, [ivt, llvm_i32_ty], [1]>;
+  // The condition, then what to compare. The result is VFPU_CC: a bit for each
+  // number, then in bit 4 whether any is true, and in bit 5 whether all are.
+  def int_mips_vfpu_vcmp_#s
+      : VFPUIntrinsic<llvm_i32_ty, [llvm_i32_ty, vt, vt], [0]>;
+  def int_mips_vfpu_vcst_#s : VFPUIntrinsic<vt, [llvm_i32_ty], [0]>;
+  // The generator of random numbers has a state.
+  foreach op = ["vrndi", "vrndf1", "vrndf2"] in
+    def int_mips_vfpu_#op#_#s
+        : Intrinsic<[vt], [], [IntrHasSideEffects, IntrInaccessibleMemOnly,
+                               IntrWillReturn, IntrNoCallback]>;
+  if !ne(s, "s") then {
+    foreach op = ["vdot", "vhdp"] in
+      def int_mips_vfpu_#op#_#s : VFPUIntrinsic<llvm_v1f32_ty, [vt, vt]>;
+    foreach op = ["vfad", "vavg"] in
+      def int_mips_vfpu_#op#_#s : VFPUIntrinsic<llvm_v1f32_ty, [vt]>;
+    def int_mips_vfpu_vscl_#s : VFPUIntrinsic<vt, [vt, llvm_v1f32_ty]>;
+    def int_mips_vfpu_vrot_#s
+        : VFPUIntrinsic<vt, [llvm_v1f32_ty, llvm_i32_ty], [1]>;
+  }
+}
+
+def int_mips_vfpu_vsbn_s
+    : VFPUIntrinsic<llvm_v1f32_ty, [llvm_v1f32_ty, llvm_v1f32_ty]>;
+foreach op = ["vsbz_s", "vlgb_s"] in
+  def int_mips_vfpu_#op : VFPUIntrinsic<llvm_v1f32_ty, [llvm_v1f32_ty]>;
+def int_mips_vfpu_vwbn_s
+    : VFPUIntrinsic<llvm_v1f32_ty, [llvm_v1f32_ty, llvm_i32_ty], [1]>;
+foreach op = ["vcrs_t", "vcrsp_t"] in
+  def int_mips_vfpu_#op
+      : VFPUIntrinsic<llvm_v3f32_ty, [llvm_v3f32_ty, llvm_v3f32_ty]>;
+def int_mips_vfpu_vqmul_q
+    : VFPUIntrinsic<llvm_v4f32_ty, [llvm_v4f32_ty, llvm_v4f32_ty]>;
+def int_mips_vfpu_vdet_p
+    : VFPUIntrinsic<llvm_v1f32_ty, [llvm_v2f32_ty, llvm_v2f32_ty]>;
+def int_mips_vfpu_vsocp_s : VFPUIntrinsic<llvm_v2f32_ty, [llvm_v1f32_ty]>;
+def int_mips_vfpu_vsocp_p : VFPUIntrinsic<llvm_v4f32_ty, [llvm_v2f32_ty]>;
+def int_mips_vfpu_vbfy1_p : VFPUIntrinsic<llvm_v2f32_ty, [llvm_v2f32_ty]>;
+foreach op = ["vbfy1_q", "vbfy2_q", "vsrt1_q", "vsrt2_q", "vsrt3_q",
+              "vsrt4_q"] in
+  def int_mips_vfpu_#op : VFPUIntrinsic<llvm_v4f32_ty, [llvm_v4f32_ty]>;
+def int_mips_vfpu_vf2h_p : VFPUIntrinsic<llvm_v1f32_ty, [llvm_v2f32_ty]>;
+def int_mips_vfpu_vf2h_q : VFPUIntrinsic<llvm_v2i32_ty, [llvm_v4f32_ty]>;
+def int_mips_vfpu_vh2f_s : VFPUIntrinsic<llvm_v2f32_ty, [llvm_v1f32_ty]>;
+def int_mips_vfpu_vh2f_p : VFPUIntrinsic<llvm_v4f32_ty, [llvm_v2i32_ty]>;
+foreach op = ["vuc2i_s", "vc2i_s"] in
+  def int_mips_vfpu_#op : VFPUIntrinsic<llvm_v4i32_ty, [llvm_v1f32_ty]>;
+foreach op = ["vus2i", "vs2i"] in {
+  def int_mips_vfpu_#op#_s : VFPUIntrinsic<llvm_v2i32_ty, [llvm_v1f32_ty]>;
+  def int_mips_vfpu_#op#_p : VFPUIntrinsic<llvm_v4i32_ty, [llvm_v2i32_ty]>;
+}
+foreach op = ["vi2uc_q", "vi2c_q"] in
+  def int_mips_vfpu_#op : VFPUIntrinsic<llvm_v1f32_ty, [llvm_v4i32_ty]>;
+foreach op = ["vi2us", "vi2s"] in {
+  def int_mips_vfpu_#op#_p : VFPUIntrinsic<llvm_v1f32_ty, [llvm_v2i32_ty]>;
+  def int_mips_vfpu_#op#_q : VFPUIntrinsic<llvm_v2i32_ty, [llvm_v4i32_ty]>;
+}
+foreach op = ["vt4444_q", "vt5551_q", "vt5650_q"] in
+  def int_mips_vfpu_#op : VFPUIntrinsic<llvm_v2i32_ty, [llvm_v4i32_ty]>;
+
+def int_mips_vfpu_vrnds_s
+    : Intrinsic<[], [llvm_v1f32_ty],
+                [IntrHasSideEffects, IntrInaccessibleMemOnly, IntrWillReturn,
+                 IntrNoCallback]>;
+// The control registers, from 0
+def int_mips_vfpu_mfvc
+    : Intrinsic<[llvm_i32_ty], [llvm_i32_ty],
+                [IntrHasSideEffects, IntrInaccessibleMemOnly, IntrWillReturn,
+                 IntrNoCallback, ImmArg<ArgIndex<0>>]>;
+def int_mips_vfpu_mtvc
+    : Intrinsic<[], [llvm_i32_ty, llvm_i32_ty],
+                [IntrHasSideEffects, IntrInaccessibleMemOnly, IntrWillReturn,
+                 IntrNoCallback, ImmArg<ArgIndex<1>>]>;
+
+// Matrices, column after column. The last argument has bit 0 set when the left
+// factor is to be transposed first, and bit 1 for the right one. A matrix of 3x3
+// numbers is a <9 x float>, which these definitions have no type for.
+foreach z = [["p", "llvm_v4f32_ty"], ["q", "llvm_v16f32_ty"]] in {
+  defvar vt = !cast<LLVMType>(z[1]);
+  def int_mips_vfpu_vmmul_#z[0] : VFPUIntrinsic<vt, [vt, vt, llvm_i32_ty], [2]>;
+  def int_mips_vfpu_vmscl_#z[0] : VFPUIntrinsic<vt, [vt, llvm_v1f32_ty]>;
+  // vmmov with a transposed source
+  def int_mips_vfpu_vmtrn_#z[0] : VFPUIntrinsic<vt, [vt]>;
+}
+def int_mips_vfpu_vmmul_t
+    : VFPUIntrinsic<llvm_anyvector_ty,
+                    [LLVMMatchType<0>, LLVMMatchType<0>, llvm_i32_ty], [2]>;
+def int_mips_vfpu_vmscl_t
+    : VFPUIntrinsic<llvm_anyvector_ty, [LLVMMatchType<0>, llvm_v1f32_ty]>;
+def int_mips_vfpu_vmtrn_t
+    : VFPUIntrinsic<llvm_anyvector_ty, [LLVMMatchType<0>]>;
+// A matrix by a vector; only bit 0 has a meaning.
+def int_mips_vfpu_vtfm2_p
+    : VFPUIntrinsic<llvm_v2f32_ty, [llvm_v4f32_ty, llvm_v2f32_ty, llvm_i32_ty],
+                    [2]>;
+def int_mips_vfpu_vtfm3_t
+    : VFPUIntrinsic<llvm_v3f32_ty, [llvm_anyvector_ty, llvm_v3f32_ty, llvm_i32_ty],
+                    [2]>;
+def int_mips_vfpu_vtfm4_q
+    : VFPUIntrinsic<llvm_v4f32_ty, [llvm_v16f32_ty, llvm_v4f32_ty, llvm_i32_ty],
+                    [2]>;
+// The vector has a last number of 1 that is not given.
+def int_mips_vfpu_vhtfm2_p
+    : VFPUIntrinsic<llvm_v2f32_ty, [llvm_v4f32_ty, llvm_v1f32_ty, llvm_i32_ty],
+                    [2]>;
+def int_mips_vfpu_vhtfm3_t
+    : VFPUIntrinsic<llvm_v3f32_ty, [llvm_anyvector_ty, llvm_v2f32_ty, llvm_i32_ty],
+                    [2]>;
+def int_mips_vfpu_vhtfm4_q
+    : VFPUIntrinsic<llvm_v4f32_ty, [llvm_v16f32_ty, llvm_v3f32_ty, llvm_i32_ty],
+                    [2]>;
+
+} // TargetPrefix = "mips"

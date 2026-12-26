@@ -72,4 +72,80 @@ def : InstRW<[AllegrexWriteFMove], (instrs MTC1, MFC1)>;
 
 def : InstRW<[AllegrexWriteFDiv], (instrs FDIV_S, FSQRT_S)>;
 
+// The VFPU: cycles before the next instruction, and before the result. The
+// pseudos are those of MipsVFPUCodeGen.td.
+def AllegrexVFPU : ProcResource<1> { let BufferSize = 0; }
+
+class AllegrexVFPUWrite<int throughput, int latency>
+    : SchedWriteRes<[AllegrexIssue, AllegrexVFPU]> {
+  let Latency = latency;
+  let ReleaseAtCycles = [1, throughput];
+}
+
+def AllegrexWriteVMove : AllegrexVFPUWrite<1, 3>;
+def : InstRW<[AllegrexWriteVMove],
+             (instregex "^(Pseudo)?V(MOV|MIN|MAX|SGN|OCP|SAT0|SAT1|CMP|CMOVT|"
+                        "CMOVF|ABS|NEG|ZERO|ONE|CST|SGE|SLT|SCMP)_[SPTQ]$",
+                        "^V[FI]IM_S$", "^PseudoVMOVM_[SPTQ]$",
+                        "^PseudoVSELCC_[SPTQ]$")>;
+
+def AllegrexWriteVAdd : AllegrexVFPUWrite<1, 5>;
+def : InstRW<[AllegrexWriteVAdd],
+             (instregex "^(Pseudo)?V(ADD|SUB|MUL|SCL)_[SPTQ]$",
+                        "^VF2I[NZUD]_[SPTQ]$", "^VI2F_[SPTQ]$")>;
+
+def AllegrexWriteVDot : AllegrexVFPUWrite<1, 7>;
+def : InstRW<[AllegrexWriteVDot],
+             (instregex "^(Pseudo)?V(DOT|HDP|FAD|AVG)_[PTQ]$", "^VCRS_T$",
+                        "^VDET_P$",
+                        "^(Pseudo)?V(RCP|RSQ|SIN|COS|EXP2|LOG2|SQRT|ASIN|"
+                        "NRCP|NSIN|REXP2)_S$")>;
+
+// Those that work on one number at a time
+def AllegrexWriteVSlow2 : AllegrexVFPUWrite<2, 8>;
+def AllegrexWriteVSlow3 : AllegrexVFPUWrite<3, 9>;
+def AllegrexWriteVSlow4 : AllegrexVFPUWrite<4, 10>;
+def : InstRW<[AllegrexWriteVSlow2],
+             (instregex "^(Pseudo)?V(RCP|RSQ|SIN|COS|EXP2|LOG2|SQRT|ASIN|"
+                        "NRCP|NSIN|REXP2|ROT)_P$",
+                        "^(Pseudo)?VH?TFM2_P$")>;
+def : InstRW<[AllegrexWriteVSlow3],
+             (instregex "^(Pseudo)?V(RCP|RSQ|SIN|COS|EXP2|LOG2|SQRT|ASIN|"
+                        "NRCP|NSIN|REXP2|ROT)_T$",
+                        "^(Pseudo)?VH?TFM3_T$", "^VCRSP_T$")>;
+def : InstRW<[AllegrexWriteVSlow4],
+             (instregex "^(Pseudo)?V(RCP|RSQ|SIN|COS|EXP2|LOG2|SQRT|ASIN|"
+                        "NRCP|NSIN|REXP2|ROT)_Q$",
+                        "^(Pseudo)?VH?TFM4_Q$", "^VQMUL_Q$")>;
+
+def AllegrexWriteVDivS : AllegrexVFPUWrite<14, 17>;
+def AllegrexWriteVDivP : AllegrexVFPUWrite<28, 31>;
+def AllegrexWriteVDivT : AllegrexVFPUWrite<42, 45>;
+def AllegrexWriteVDivQ : AllegrexVFPUWrite<56, 59>;
+def : InstRW<[AllegrexWriteVDivS], (instregex "^(Pseudo)?VDIV_S$")>;
+def : InstRW<[AllegrexWriteVDivP], (instregex "^(Pseudo)?VDIV_P$")>;
+def : InstRW<[AllegrexWriteVDivT], (instregex "^(Pseudo)?VDIV_T$")>;
+def : InstRW<[AllegrexWriteVDivQ], (instregex "^(Pseudo)?VDIV_Q$")>;
+
+def AllegrexWriteVMatP : AllegrexVFPUWrite<2, 4>;
+def AllegrexWriteVMatT : AllegrexVFPUWrite<3, 5>;
+def AllegrexWriteVMatQ : AllegrexVFPUWrite<4, 6>;
+def : InstRW<[AllegrexWriteVMatP],
+             (instregex "^(Pseudo)?VM(MOV|TRN|IDT|ZERO|ONE|SCL)_P$")>;
+def : InstRW<[AllegrexWriteVMatT],
+             (instregex "^(Pseudo)?VM(MOV|TRN|IDT|ZERO|ONE|SCL)_T$")>;
+def : InstRW<[AllegrexWriteVMatQ],
+             (instregex "^(Pseudo)?VM(MOV|TRN|IDT|ZERO|ONE|SCL)_Q$")>;
+
+def AllegrexWriteVMMulP : AllegrexVFPUWrite<4, 10>;
+def AllegrexWriteVMMulT : AllegrexVFPUWrite<9, 15>;
+def AllegrexWriteVMMulQ : AllegrexVFPUWrite<16, 22>;
+def : InstRW<[AllegrexWriteVMMulP], (instregex "^(Pseudo)?VMMUL_P$")>;
+def : InstRW<[AllegrexWriteVMMulT], (instregex "^(Pseudo)?VMMUL_T$")>;
+def : InstRW<[AllegrexWriteVMMulQ], (instregex "^(Pseudo)?VMMUL_Q$")>;
+
+def AllegrexWriteVLoad : AllegrexVFPUWrite<1, 3>;
+def : InstRW<[AllegrexWriteVLoad], (instregex "^LV_[SQ]$", "^MTV$", "^MFV$")>;
+def : InstRW<[AllegrexWriteALU], (instregex "^SV_[SQ]$")>;
+
 }

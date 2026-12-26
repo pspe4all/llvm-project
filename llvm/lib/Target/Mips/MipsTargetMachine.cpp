@@ -70,6 +70,8 @@ extern "C" LLVM_ABI LLVM_EXTERNAL_VISIBILITY void LLVMInitializeMipsTarget() {
   initializeMipsMulMulBugFixPass(*PR);
   initializeMipsDAGToDAGISelLegacyPass(*PR);
   initializeMipsSetMachineRegisterFlagsPass(*PR);
+  initializeMipsVFPUFoldPrefixesPass(*PR);
+  initializeMipsVFPUExpandPass(*PR);
 }
 
 static std::unique_ptr<TargetLoweringObjectFile> createTLOF(const Triple &TT) {
@@ -251,6 +253,8 @@ bool MipsPassConfig::addInstSelector() {
 void MipsPassConfig::addPreRegAlloc() {
   addPass(createMipsOptimizePICCallPass());
   addPass(createMipsSetMachineRegisterFlagsPass());
+  if (getOptLevel() != CodeGenOptLevel::None)
+    addPass(createMipsVFPUFoldPrefixesPass());
 }
 
 TargetTransformInfo
@@ -276,6 +280,7 @@ MachineFunctionInfo *MipsTargetMachine::createMachineFunctionInfo(
 void MipsPassConfig::addPreEmitPass() {
   // Expand pseudo instructions that are sensitive to register allocation.
   addPass(createMipsExpandPseudoPass());
+  addPass(createMipsVFPUExpandPass());
 
   // The microMIPS size reduction pass performs instruction reselection for
   // instructions which can be remapped to a 16 bit instruction.

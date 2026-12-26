@@ -11,6 +11,7 @@
 //===----------------------------------------------------------------------===//
 
 #include "MCTargetDesc/MipsMCTargetDesc.h"
+#include "MCTargetDesc/MipsVFPU.h"
 #include "TargetInfo/MipsTargetInfo.h"
 #include "llvm/ADT/ArrayRef.h"
 #include "llvm/MC/MCContext.h"
@@ -1962,7 +1963,15 @@ template <unsigned ClassID>
 static DecodeStatus DecodeVFPUTransposed(MCInst &Inst, unsigned Encoding,
                                          uint64_t Address,
                                          const MCDisassembler *Decoder) {
-  return decodeVFPURegister(Inst, ClassID, Encoding ^ 0x20, Decoder);
+  // Where no matrix starts
+  constexpr unsigned Size = ClassID == Mips::VFPR_ME2RegClassID   ? 2
+                            : ClassID == Mips::VFPR_ME3RegClassID ? 3
+                                                                  : 4;
+  if (Encoding & (Size == 2 ? 1 : Size == 3 ? 2 : 0x43))
+    return MCDisassembler::Fail;
+  return decodeVFPURegister(Inst, ClassID,
+                            MipsVFPU::getTransposedMatrix(Encoding, Size),
+                            Decoder);
 }
 
 static DecodeStatus DecodeVFPUMem(MCInst &Inst, unsigned Insn, uint64_t Address,

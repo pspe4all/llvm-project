@@ -87,6 +87,8 @@ private:
   bool selectIntAddrSImm10Lsl2(SDValue Addr, SDValue &Base,
                                SDValue &Offset) const override;
 
+  bool selectVFPUAddrMode(SDValue Addr, SDValue &Base, SDValue &Offset,
+                          unsigned Last) const override;
   bool selectIntAddrSImm10Lsl3(SDValue Addr, SDValue &Base,
                                SDValue &Offset) const override;
 

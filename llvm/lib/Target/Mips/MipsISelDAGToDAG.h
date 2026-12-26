@@ -83,6 +83,15 @@ private:
   virtual bool selectIntAddrSImm10Lsl2(SDValue Addr, SDValue &Base,
                                        SDValue &Offset) const;
 
+  /// An address of the VFPU. Last is how far the last access is, when there are
+  /// several.
+  virtual bool selectVFPUAddrMode(SDValue Addr, SDValue &Base, SDValue &Offset,
+                                  unsigned Last) const;
+  template <unsigned Last>
+  bool selectVFPUAddr(SDValue Addr, SDValue &Base, SDValue &Offset) const {
+    return selectVFPUAddrMode(Addr, Base, Offset, Last);
+  }
+
   virtual bool selectIntAddrSImm10Lsl3(SDValue Addr, SDValue &Base,
                                        SDValue &Offset) const;
 

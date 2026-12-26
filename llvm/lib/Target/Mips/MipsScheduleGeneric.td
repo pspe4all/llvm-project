@@ -22,7 +22,7 @@ def MipsGenericModel : SchedMachineModel {
   int MispredictPenalty = 4;
 
   int HighLatency = 37;
-  list<Predicate> UnsupportedFeatures = [IsAllegrex, HasVFPU];
+  list<Predicate> UnsupportedFeatures = [IsAllegrex, HasVFPU, UseVFPUFloat];
 
   let CompleteModel = 1;
   let PostRAScheduler = 1;

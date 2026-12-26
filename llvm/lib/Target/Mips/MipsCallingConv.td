@@ -217,6 +217,10 @@ class CCIfOrigAlign<string Align, CCAction A>
     : CCIf<!strconcat("ArgFlags.getNonZeroOrigAlign() == ", Align), A>;
 
 def CC_MipsEABI : CallingConv<[
+  CCIfSubtarget<"hasVFPU()",
+      CCIfType<[v2f32, v2i32, v4f32, v4i32, v16f32, v16i32],
+               CCCustom<"CC_MipsEABI_VFPU">>>,
+
   CCIfType<[i1, i8, i16], CCPromoteToType<i32>>,
 
   // The first half of a 64-bit argument takes an even register, and the odd one
@@ -234,6 +238,13 @@ def CC_MipsEABI : CallingConv<[
 ]>;
 
 def RetCC_MipsEABI : CallingConv<[
+  CCIfSubtarget<"hasVFPU()",
+      CCIfType<[v2f32, v2i32], CCAssignToReg<[C000_P]>>>,
+  CCIfSubtarget<"hasVFPU()",
+      CCIfType<[v4f32, v4i32], CCAssignToReg<[C000_Q]>>>,
+  CCIfSubtarget<"hasVFPU()",
+      CCIfType<[v16f32, v16i32], CCAssignToReg<[M000_Q]>>>,
+
   CCIfType<[i1, i8, i16], CCPromoteToType<i32>>,
   CCIfType<[i32], CCAssignToReg<[V0, V1]>>,
   // The second one is the imaginary part of a complex number.
@@ -382,6 +393,11 @@ def CC_Mips : CallingConv<[
 
 def CSR_O32_SingleFloat : CalleeSavedRegs<(add(sequence "F%u", 31, 20), RA, FP,
                               (sequence "S%u", 7, 0))>;
+
+// The matrices 4 to 7 of the VFPU are also preserved.
+def CSR_EABI_VFPU : CalleeSavedRegs<(add CSR_O32_SingleFloat,
+    C400_Q, C410_Q, C420_Q, C430_Q, C500_Q, C510_Q, C520_Q, C530_Q,
+    C600_Q, C610_Q, C620_Q, C630_Q, C700_Q, C710_Q, C720_Q, C730_Q)>;
 
 def CSR_O32_FPXX : CalleeSavedRegs<(add (sequence "D%u", 15, 10), RA, FP,
                                         (sequence "S%u", 7, 0))> {

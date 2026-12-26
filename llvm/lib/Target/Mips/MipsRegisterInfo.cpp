@@ -105,6 +105,9 @@ MipsRegisterInfo::getCalleeSavedRegs(const MachineFunction *MF) const {
     return CSR_N32_SaveList;
   }
 
+  if (Subtarget.isABI_EABI() && Subtarget.hasVFPU())
+    return CSR_EABI_VFPU_SaveList;
+
   // O32 ABI
   if (Subtarget.isSingleFloat())
     return CSR_O32_SingleFloat_SaveList;
@@ -138,6 +141,9 @@ MipsRegisterInfo::getCallPreservedMask(const MachineFunction &MF,
     return CSR_N32_RegMask;
   }
 
+  if (Subtarget.isABI_EABI() && Subtarget.hasVFPU())
+    return CSR_EABI_VFPU_RegMask;
+
   // O32 ABI
   if (Subtarget.isSingleFloat())
     return CSR_O32_SingleFloat_RegMask;
@@ -149,6 +155,19 @@ MipsRegisterInfo::getCallPreservedMask(const MachineFunction &MF,
     return CSR_O32_FPXX_RegMask;
 
   return CSR_O32_RegMask;
+}
+
+const uint32_t *MipsRegisterInfo::getNoVFPUPreservedMask() {
+  return CSR_O32_SingleFloat_RegMask;
+}
+
+// Whoever unwinds the stack does not know the registers of the VFPU.
+const uint32_t *
+MipsRegisterInfo::getCustomEHPadPreservedMask(const MachineFunction &MF) const {
+  const MipsSubtarget &Subtarget = MF.getSubtarget<MipsSubtarget>();
+  if (Subtarget.isABI_EABI() && Subtarget.hasVFPU())
+    return getNoVFPUPreservedMask();
+  return nullptr;
 }
 
 const uint32_t *MipsRegisterInfo::getMips16RetHelperMask() {
@@ -206,6 +225,13 @@ getReservedRegs(const MachineFunction &MF) const {
       }
     }
   }
+  // The results of the comparisons of the VFPU are never kept.
+  Reserved.set(Mips::VFPU_CC);
+
+  // A copy between the FPU and the VFPU goes through it.
+  if (Subtarget.useVFPUFloat())
+    Reserved.set(Mips::AT);
+
   // Reserve fp control and status register
   Reserved.set(Mips::FCR31);
 

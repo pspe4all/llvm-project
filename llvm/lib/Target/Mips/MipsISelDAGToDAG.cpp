@@ -126,6 +126,13 @@ bool MipsDAGToDAGISel::selectIntAddrSImm10Lsl2(SDValue Addr, SDValue &Base,
   return false;
 }
 
+bool MipsDAGToDAGISel::selectVFPUAddrMode(SDValue Addr, SDValue &Base,
+                                          SDValue &Offset,
+                                          unsigned Last) const {
+  llvm_unreachable("Unimplemented function.");
+  return false;
+}
+
 bool MipsDAGToDAGISel::selectIntAddrSImm10Lsl3(SDValue Addr, SDValue &Base,
                                                SDValue &Offset) const {
   llvm_unreachable("Unimplemented function.");
@@ -306,7 +313,11 @@ void MipsDAGToDAGISel::Select(SDNode *Node) {
 #ifndef NDEBUG
   case ISD::LOAD:
   case ISD::STORE:
+    // The numbers of a vector of the VFPU can be loaded apart.
     assert((Subtarget->systemSupportsUnalignedAccess() ||
+            (Subtarget->hasVFPU() &&
+             cast<MemSDNode>(Node)->getMemoryVT().isVector() &&
+             cast<MemSDNode>(Node)->getAlign() >= Align(4)) ||
             cast<MemSDNode>(Node)->getAlign() >=
                 cast<MemSDNode>(Node)->getMemoryVT().getStoreSize()) &&
            "Unexpected unaligned loads/stores.");

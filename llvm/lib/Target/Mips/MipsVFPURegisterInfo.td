@@ -155,7 +155,7 @@ foreach m = 0-7 in {
                            !cast<Register>("S"#m#!add(c, 1)#!add(r, 1))],
                           [vs00, vs01, vs10, vs11]>;
       def E#m#c#r#_P : MipsReg<0, "E"#m#c#r#".p"> {
-        let HWEncoding = !add(enc, 32);
+        let HWEncoding = !add(base, r, !mul(c, 32), 32);
       }
     }
 
@@ -169,7 +169,7 @@ foreach m = 0-7 in {
                           [vs00, vs01, vs02, vs10, vs11, vs12, vs20, vs21,
                            vs22]>;
       def E#m#c#r#_T : MipsReg<0, "E"#m#c#r#".t"> {
-        let HWEncoding = !add(enc, 32);
+        let HWEncoding = !add(base, r, !mul(c, 64), 32);
       }
     }
 
@@ -207,7 +207,7 @@ class VFPUList<string kind, list<int> first, list<int> second, string suffix> {
                    !con(bs, (add !cast<Register>(kind#m#a#b#suffix))))));
 }
 
-def VFPR_S : VFPUClass<[f32], 32, 32,
+def VFPR_S : VFPUClass<[v1f32, f32], 32, 32,
                        VFPUList<"S", [0, 1, 2, 3], [0, 1, 2, 3], "">.Regs>;
 
 def VFPR_CP : VFPUClass<[v2f32, v2i32], 64, 32,

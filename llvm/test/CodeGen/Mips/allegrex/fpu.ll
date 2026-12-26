@@ -75,3 +75,22 @@ define double @double(double %a, double %b) {
   %r = fadd double %a, %b
   ret double %r
 }
+
+; The high word is 0 both ways: this went on for ever.
+define i64 @select_zeros(float %a, float %b, i64 %x) {
+; CHECK-LABEL: select_zeros:
+; CHECK:       # %bb.0:
+; CHECK-NEXT:    c.olt.s $f12, $f13
+; CHECK-NEXT:    nop
+; CHECK-NEXT:    bc1t $BB6_2
+; CHECK-NEXT:    addiu $2, $zero, 0
+; CHECK-NEXT:  # %bb.1:
+; CHECK-NEXT:    srl $2, $5, 8
+; CHECK-NEXT:  $BB6_2:
+; CHECK-NEXT:    jr $ra
+; CHECK-NEXT:    addiu $3, $zero, 0
+  %s = lshr i64 %x, 40
+  %t = fcmp olt float %a, %b
+  %r = select i1 %t, i64 0, i64 %s
+  ret i64 %r
+}

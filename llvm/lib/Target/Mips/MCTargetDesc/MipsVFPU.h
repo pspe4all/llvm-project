@@ -12,7 +12,21 @@
 #include "llvm/ADT/StringRef.h"
 
 namespace llvm {
+namespace Mips {
+/// The instruction that a pseudo of the VFPU stands for, or -1. TableGen makes it.
+int32_t getVFPUInstruction(uint32_t Opcode);
+} // namespace Mips
+
 namespace MipsVFPU {
+/// The encoding of the same matrix, transposed: E020 for M020. A transposed matrix
+/// is made of rows, so the row and the column where it starts change places.
+inline unsigned getTransposedMatrix(unsigned Encoding, unsigned Size) {
+  unsigned Unit = Size == 2 ? 2 : 1;
+  bool Column = Encoding & 3, Row = Encoding & 0x40;
+  return ((Encoding & 0x3C) ^ 0x20) | (Row ? Unit : 0) |
+         (Column ? 0x40 : 0);
+}
+
 
 /// The conditions of vcmp
 enum Condition : unsigned {
