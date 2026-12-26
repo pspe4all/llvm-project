@@ -49,6 +49,7 @@ class MipsEABIInfo : public ABIInfo {
   bool hasBlockMember(QualType Ty) const;
   bool isLikeFloat(QualType Ty) const;
   bool isLikeLongLong(QualType Ty) const;
+  bool isVFPUVector(QualType Ty) const;
 
 public:
   MipsEABIInfo(CodeGenTypes &CGT) : ABIInfo(CGT) {}
@@ -489,6 +490,13 @@ bool MipsEABIInfo::isLikeLongLong(QualType Ty) const {
 }
 
 ABIArgInfo MipsEABIInfo::classifyArgumentType(QualType Ty, bool IsNamed) const {
+  // After "...", a vector is a copy that the caller has made.
+  if (isVFPUVector(Ty))
+    return IsNamed ? ABIArgInfo::getDirect()
+                   : getNaturalAlignIndirect(
+                         Ty, getDataLayout().getAllocaAddrSpace(),
+                         /*ByVal=*/false);
+
   Ty = useFirstFieldIfTransparentUnion(Ty);
   uint64_t Size = getContext().getTypeSize(Ty);
   unsigned AS = getDataLayout().getAllocaAddrSpace();
@@ -527,9 +535,27 @@ ABIArgInfo MipsEABIInfo::classifyArgumentType(QualType Ty, bool IsNamed) const {
                                            : ABIArgInfo::getDirect();
 }
 
+/// A vector that goes in the registers of the VFPU: 2, 4 or 16 floats or integers
+/// of 32 bits
+bool MipsEABIInfo::isVFPUVector(QualType Ty) const {
+  if (!getTarget().hasFeature("vfpu"))
+    return false;
+  const auto *VT = Ty->getAs<VectorType>();
+  if (!VT)
+    return false;
+  uint64_t Size = getContext().getTypeSize(Ty);
+  QualType Element = VT->getElementType();
+  return (Size == 64 || Size == 128 || Size == 512) &&
+         getContext().getTypeSize(Element) == 32 &&
+         (Element->isSpecificBuiltinType(BuiltinType::Float) ||
+          Element->isIntegerType());
+}
+
 ABIArgInfo MipsEABIInfo::classifyReturnType(QualType RetTy) const {
   if (RetTy->isVoidType())
     return ABIArgInfo::getIgnore();
+  if (isVFPUVector(RetTy))
+    return ABIArgInfo::getDirect();
 
   uint64_t Size = getContext().getTypeSize(RetTy);
   if (Size == 0)

@@ -902,4 +902,9 @@ BUILTIN(__builtin_msa_xor_v, "V16cV16cV16c", "nc")
 
 BUILTIN(__builtin_msa_xori_b, "V16cV16cIUi", "nc")
 
+// The VFPU of the Allegrex
+#define VFPU_BUILTIN(NAME, TYPE, ATTRS)                                        \
+  BUILTIN(__builtin_vfpu_##NAME, TYPE, ATTRS)
+#include "clang/Basic/BuiltinsMipsVFPU.def"
+
 #undef BUILTIN

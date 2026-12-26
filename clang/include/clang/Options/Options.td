@@ -6302,6 +6302,14 @@ def mmsa : Flag<["-"], "mmsa">, Group<m_mips_Features_Group>,
   MarshallingInfoFlag<CodeGenOpts<"MipsMsa">>;
 def mno_msa : Flag<["-"], "mno-msa">, Group<m_mips_Features_Group>,
   HelpText<"Disable MSA ASE (MIPS only)">;
+def mvfpu : Flag<["-"], "mvfpu">, Group<m_mips_Features_Group>,
+  HelpText<"Use the vector unit of the Allegrex (MIPS only)">;
+def mno_vfpu : Flag<["-"], "mno-vfpu">, Group<m_mips_Features_Group>,
+  HelpText<"Do not use the vector unit of the Allegrex (MIPS only)">;
+def mvfpu_float : Flag<["-"], "mvfpu-float">, Group<m_mips_Features_Group>,
+  HelpText<"Keep every float in the vector unit of the Allegrex (MIPS only)">;
+def mno_vfpu_float : Flag<["-"], "mno-vfpu-float">, Group<m_mips_Features_Group>,
+  HelpText<"Keep the floats in the FPU (MIPS only)">;
 def mmt : Flag<["-"], "mmt">, Group<m_mips_Features_Group>,
   HelpText<"Enable MT ASE (MIPS only)">;
 def mno_mt : Flag<["-"], "mno-mt">, Group<m_mips_Features_Group>,

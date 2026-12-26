@@ -45,6 +45,13 @@ bool SemaMIPS::CheckMipsBuiltinCpu(const TargetInfo &TI, unsigned BuiltinID,
                   diag::err_mips_builtin_requires_dspr2);
   }
 
+  if (Mips::BI__builtin_vfpu_vrcp_s <= BuiltinID &&
+      BuiltinID <= Mips::BI__builtin_vfpu_vhtfm4_q) {
+    if (!TI.hasFeature("vfpu"))
+      return Diag(TheCall->getBeginLoc(),
+                  diag::err_mips_builtin_requires_vfpu);
+  }
+
   if (Mips::BI__builtin_msa_add_a_b <= BuiltinID &&
       BuiltinID <= Mips::BI__builtin_msa_xori_b) {
     if (!TI.hasFeature("msa"))
@@ -64,6 +71,46 @@ bool SemaMIPS::CheckMipsBuiltinCpu(const TargetInfo &TI, unsigned BuiltinID,
 // FIXME: GCC is strict on signedness for some of these intrinsics, we should
 //        be too.
 bool SemaMIPS::CheckMipsBuiltinArgument(unsigned BuiltinID, CallExpr *TheCall) {
+#define VFPU_SIZES(OP)                                                         \
+  case Mips::BI__builtin_vfpu_##OP##_p:                                        \
+  case Mips::BI__builtin_vfpu_##OP##_t:                                        \
+  case Mips::BI__builtin_vfpu_##OP##_q
+#define VFPU_ALL_SIZES(OP)                                                     \
+  case Mips::BI__builtin_vfpu_##OP##_s:                                        \
+  VFPU_SIZES(OP)
+  switch (BuiltinID) {
+  default:
+    break;
+  VFPU_ALL_SIZES(vf2in):
+  VFPU_ALL_SIZES(vf2iz):
+  VFPU_ALL_SIZES(vf2iu):
+  VFPU_ALL_SIZES(vf2id):
+  VFPU_ALL_SIZES(vi2f):
+  VFPU_SIZES(vrot):
+    return SemaRef.BuiltinConstantArgRange(TheCall, 1, 0, 31);
+  VFPU_ALL_SIZES(vcmp):
+    return SemaRef.BuiltinConstantArgRange(TheCall, 0, 0, 15);
+  VFPU_ALL_SIZES(vcst):
+    return SemaRef.BuiltinConstantArgRange(TheCall, 0, 1, 19);
+  case Mips::BI__builtin_vfpu_vwbn_s:
+    return SemaRef.BuiltinConstantArgRange(TheCall, 1, 0, 255);
+  case Mips::BI__builtin_vfpu_mfvc:
+    return SemaRef.BuiltinConstantArgRange(TheCall, 0, 0, 15);
+  case Mips::BI__builtin_vfpu_mtvc:
+    return SemaRef.BuiltinConstantArgRange(TheCall, 1, 0, 15);
+  VFPU_SIZES(vmmul):
+    return SemaRef.BuiltinConstantArgRange(TheCall, 2, 0, 3);
+  case Mips::BI__builtin_vfpu_vtfm2_p:
+  case Mips::BI__builtin_vfpu_vtfm3_t:
+  case Mips::BI__builtin_vfpu_vtfm4_q:
+  case Mips::BI__builtin_vfpu_vhtfm2_p:
+  case Mips::BI__builtin_vfpu_vhtfm3_t:
+  case Mips::BI__builtin_vfpu_vhtfm4_q:
+    return SemaRef.BuiltinConstantArgRange(TheCall, 2, 0, 1);
+  }
+#undef VFPU_ALL_SIZES
+#undef VFPU_SIZES
+
   unsigned i = 0, l = 0, u = 0, m = 0;
   switch (BuiltinID) {
   default: return false;
