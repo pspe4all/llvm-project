@@ -6690,6 +6690,8 @@ def mvfpu_float : Flag<["-"], "mvfpu-float">, Group<m_mips_Features_Group>,
   HelpText<"Keep every float in the vector unit of the Allegrex (MIPS only)">;
 def mno_vfpu_float : Flag<["-"], "mno-vfpu-float">, Group<m_mips_Features_Group>,
   HelpText<"Keep the floats in the FPU (MIPS only)">;
+def mvfpu_scalar : Flag<["-"], "mvfpu-scalar">, Alias<mvfpu_float>;
+def mno_vfpu_scalar : Flag<["-"], "mno-vfpu-scalar">, Alias<mno_vfpu_float>;
 def mmt : Flag<["-"], "mmt">, Group<m_mips_Features_Group>,
   HelpText<"Enable MT ASE (MIPS only)">;
 def mno_mt : Flag<["-"], "mno-mt">, Group<m_mips_Features_Group>,

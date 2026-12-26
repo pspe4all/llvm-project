@@ -50,3 +50,21 @@ void variadic(int, ...);
 // CHECK: call void @llvm.memcpy
 // CHECK: call void (i32, ...) @variadic(i32 {{.*}}1, i32 {{.*}}, ptr {{.*}})
 void call(One a, Pair b) { variadic(1, a, b); }
+
+// Like GCC, by address, but the result in two registers
+typedef float Float2 __attribute__((vector_size(8)));
+// CHECK-LABEL: define{{.*}} i64 @float2(ptr {{.*}}byref(<2 x float>) align 8
+Float2 float2(Float2 a) { return a; }
+
+// But integers like a long long
+typedef short Short4 __attribute__((vector_size(8)));
+// CHECK-LABEL: define{{.*}} i64 @short4(i64
+Short4 short4(Short4 a) { return a; }
+
+typedef struct { _Complex float c; } __attribute__((aligned(8))) Complex8;
+// CHECK-LABEL: define{{.*}} { float, float } @complex8(ptr
+Complex8 complex8(Complex8 a) { return a; }
+
+// "aligned" alone means 8, whatever the options.
+struct Aligned { char a __attribute__((aligned)); char b[8]; };
+_Static_assert(sizeof(struct Aligned) == 16 && _Alignof(struct Aligned) == 8, "");

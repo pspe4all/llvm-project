@@ -113,6 +113,7 @@ public:
       setO32ABITypes();
       // The stack is only aligned on 16 bytes; a 4x4 matrix is not worth more.
       MaxVectorAlign = 128;
+      DefaultAlignForAttributeAligned = 64;
       ABI = Name;
       return true;
     }

@@ -63,6 +63,7 @@ class MipsEABIInfo : public ABIInfo {
   bool hasBlockMember(QualType Ty) const;
   bool isLikeFloat(QualType Ty) const;
   bool isLikeLongLong(QualType Ty) const;
+  bool isLikeComplexFloat(QualType Ty) const;
   bool isVFPUVector(QualType Ty) const;
 
 public:
@@ -577,12 +578,29 @@ bool MipsEABIInfo::isLikeFloat(QualType Ty) const {
   return Elt && Elt->isSpecificBuiltinType(BuiltinType::Float);
 }
 
+/// _Complex float, or a structure that has nothing else
+bool MipsEABIInfo::isLikeComplexFloat(QualType Ty) const {
+  if (const auto *CT = Ty->getAs<ComplexType>())
+    return CT->getElementType()->isSpecificBuiltinType(BuiltinType::Float);
+  if (!Ty->isStructureOrClassType() || getContext().getTypeSize(Ty) != 64)
+    return false;
+  const auto *RD = Ty->getAsRecordDecl();
+  if (const auto *CXXRD = dyn_cast<CXXRecordDecl>(RD))
+    for (const auto &Base : CXXRD->bases())
+      if (isLikeComplexFloat(Base.getType()))
+        return true;
+  return llvm::any_of(RD->fields(), [&](const FieldDecl *FD) {
+    return isLikeComplexFloat(FD->getType());
+  });
+}
+
 bool MipsEABIInfo::isLikeLongLong(QualType Ty) const {
   if (getContext().getTypeSize(Ty) != 64)
     return false;
-  if (Ty->isVectorType())
-    return true;
-  return getContext().getTypeAlign(Ty) >= 64 && !Ty->isAnyComplexType() &&
+  // GCC gives floats a mode of their own, which goes by address.
+  if (const auto *VT = Ty->getAs<VectorType>())
+    return VT->getElementType()->isIntegerType();
+  return getContext().getTypeAlign(Ty) >= 64 && !isLikeComplexFloat(Ty) &&
          !hasBlockMember(Ty);
 }
 
@@ -661,9 +679,10 @@ ABIArgInfo MipsEABIInfo::classifyReturnType(QualType RetTy) const {
     return getNaturalAlignIndirect(RetTy, getDataLayout().getAllocaAddrSpace());
 
   if (isAggregateTypeForABI(RetTy) || RetTy->isVectorType()) {
-    if (const auto *CT = RetTy->getAs<ComplexType>())
-      if (CT->getElementType()->isSpecificBuiltinType(BuiltinType::Float))
-        return ABIArgInfo::getDirect();
+    if (isLikeComplexFloat(RetTy)) {
+      llvm::Type *Float = llvm::Type::getFloatTy(getVMContext());
+      return ABIArgInfo::getDirect(llvm::StructType::get(Float, Float));
+    }
     if (isLikeFloat(RetTy))
       return ABIArgInfo::getDirect(llvm::Type::getFloatTy(getVMContext()));
     return ABIArgInfo::getDirect(
