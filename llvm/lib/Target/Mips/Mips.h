@@ -52,6 +52,7 @@ FunctionPass *createMipsPreLegalizeCombiner();
 FunctionPass *createMipsPostLegalizeCombiner(bool IsOptNone);
 FunctionPass *createMipsMulMulBugPass();
 FunctionPass *createMipsSetMachineRegisterFlagsPass();
+FunctionPass *createMipsLoopAccumulatorPass();
 FunctionPass *createMipsVFPUFoldPrefixesPass();
 FunctionPass *createMipsVFPUExpandPass();
 
@@ -64,6 +65,7 @@ void initializeMipsAsmPrinterPass(PassRegistry &);
 void initializeMipsBranchExpansionPass(PassRegistry &);
 void initializeMipsDAGToDAGISelLegacyPass(PassRegistry &);
 void initializeMipsDelaySlotFillerPass(PassRegistry &);
+void initializeMipsLoopAccumulatorPass(PassRegistry &);
 void initializeMipsMulMulBugFixPass(PassRegistry &);
 void initializeMipsPostLegalizerCombinerPass(PassRegistry &);
 void initializeMipsPreLegalizerCombinerPass(PassRegistry &);

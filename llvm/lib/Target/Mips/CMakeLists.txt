@@ -69,6 +69,7 @@ add_llvm_target(MipsCodeGen
   MicroMipsSizeReduction.cpp
   MipsMulMulBugPass.cpp
   MipsVFPUISelLowering.cpp
+  MipsLoopAccumulator.cpp
   MipsVFPUPasses.cpp
 
   LINK_COMPONENTS
