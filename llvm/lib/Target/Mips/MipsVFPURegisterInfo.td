@@ -216,6 +216,11 @@ def VFPR_RP : VFPUClass<[v2f32, v2i32], 64, 32,
                         VFPUList<"R", [0, 2], [0, 1, 2, 3], "_P">.Regs>;
 def VFPR_P : VFPUClass<[v2f32, v2i32], 64, 32, (add VFPR_CP, VFPR_RP)>;
 
+// Those whose encoding has not the bit 6
+def VFPR_PA : VFPUClass<[v2f32, v2i32], 64, 32,
+                        (add VFPUList<"C", [0, 1, 2, 3], [0], "_P">.Regs,
+                             VFPUList<"R", [0], [0, 1, 2, 3], "_P">.Regs)>;
+
 def VFPR_CT : VFPUClass<[v3f32, v3i32], 96, 32,
                         VFPUList<"C", [0, 1, 2, 3], [0], "_T">.Regs>;
 def VFPR_T : VFPUClass<[v3f32, v3i32], 96, 32,
@@ -223,6 +228,10 @@ def VFPR_T : VFPUClass<[v3f32, v3i32], 96, 32,
                         VFPUList<"R", [0], [0, 1, 2, 3], "_T">.Regs,
                         VFPUList<"C", [0, 1, 2, 3], [1], "_T">.Regs,
                         VFPUList<"R", [1], [0, 1, 2, 3], "_T">.Regs)>;
+
+def VFPR_TA : VFPUClass<[v3f32, v3i32], 96, 32,
+                        (add VFPR_CT, VFPUList<"R", [0], [0, 1, 2, 3],
+                                               "_T">.Regs)>;
 
 def VFPR_CQ : VFPUClass<[v4f32, v4i32], 128, 128,
                         VFPUList<"C", [0, 1, 2, 3], [0], "_Q">.Regs>;
