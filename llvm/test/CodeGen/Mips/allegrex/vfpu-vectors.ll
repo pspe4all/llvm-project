@@ -197,3 +197,53 @@ define <3 x float> @divide_splat(<3 x float> %a, float %s) {
   %r = fdiv <3 x float> %a, %v
   ret <3 x float> %r
 }
+
+; One lv.q reads the three numbers, except if the memory is volatile or not aligned.
+define <3 x float> @load_three(ptr %p, ptr %q) {
+; CHECK-LABEL: load_three:
+; CHECK:       # %bb.0:
+; CHECK-NEXT:    lv.q C000, 0($5)
+; CHECK-NEXT:    lv.q C010, 0($4)
+; CHECK-NEXT:    jr $ra
+; CHECK-NEXT:    vadd.t C000, C010, C000
+  %a = load <4 x float>, ptr %p, align 16
+  %b = load <4 x float>, ptr %q, align 16
+  %c = shufflevector <4 x float> %a, <4 x float> poison, <3 x i32> <i32 0, i32 1, i32 2>
+  %d = shufflevector <4 x float> %b, <4 x float> poison, <3 x i32> <i32 0, i32 1, i32 2>
+  %r = fadd <3 x float> %c, %d
+  ret <3 x float> %r
+}
+
+define <2 x float> @load_two(ptr %p) {
+; CHECK-LABEL: load_two:
+; CHECK:       # %bb.0:
+; CHECK-NEXT:    lv.q C000, 0($4)
+; CHECK-NEXT:    jr $ra
+; CHECK-NEXT:    nop
+  %a = load <2 x float>, ptr %p, align 16
+  ret <2 x float> %a
+}
+
+define <3 x float> @load_volatile(ptr %p) {
+; CHECK-LABEL: load_volatile:
+; CHECK:       # %bb.0:
+; CHECK-NEXT:    lv.s S000, 0($4)
+; CHECK-NEXT:    lv.s S001, 4($4)
+; CHECK-NEXT:    lv.s S002, 8($4)
+; CHECK-NEXT:    jr $ra
+; CHECK-NEXT:    nop
+  %a = load volatile <3 x float>, ptr %p, align 16
+  ret <3 x float> %a
+}
+
+define <3 x float> @load_unaligned(ptr %p) {
+; CHECK-LABEL: load_unaligned:
+; CHECK:       # %bb.0:
+; CHECK-NEXT:    lv.s S000, 0($4)
+; CHECK-NEXT:    lv.s S001, 4($4)
+; CHECK-NEXT:    lv.s S002, 8($4)
+; CHECK-NEXT:    jr $ra
+; CHECK-NEXT:    nop
+  %a = load <3 x float>, ptr %p, align 8
+  ret <3 x float> %a
+}

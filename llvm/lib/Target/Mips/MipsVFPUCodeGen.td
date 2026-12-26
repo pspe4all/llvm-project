@@ -126,6 +126,19 @@ foreach vt = [v2f32, v2i32] in
   defm : VFPULoadStore<vt, VFPR_P, vfpuaddr_p, PseudoLV_P, PseudoSV_P>;
 foreach vt = [v3f32, v3i32] in
   defm : VFPULoadStore<vt, VFPR_T, vfpuaddr_t, PseudoLV_T, PseudoSV_T>;
+// The numbers that follow are in the same 16 bytes: one access can read them all.
+def vfpu_load16_part : PatFrag<(ops node:$a), (load node:$a), [{
+  auto *LD = cast<LoadSDNode>(N);
+  return LD->getAlign() >= Align(16) && LD->isSimple();
+}]>;
+let Predicates = [HasVFPU], AddedComplexity = 20 in {
+  foreach vt = [v2f32, v2i32] in
+    def : Pat<(vt (vfpu_load16_part vfpuaddr_q:$a)),
+              (EXTRACT_SUBREG (v4f32 (LV_Q vfpuaddr_q:$a)), vpc00)>;
+  foreach vt = [v3f32, v3i32] in
+    def : Pat<(vt (vfpu_load16_part vfpuaddr_q:$a)),
+              (EXTRACT_SUBREG (v4f32 (LV_Q vfpuaddr_q:$a)), vtc00)>;
+}
 foreach vt = [v4f32, v4i32] in {
   defm : VFPULoadStore<vt, VFPR_Q, vfpuaddr_q, LV_Q, SV_Q, 1>;
   defm : VFPULoadStore<vt, VFPR_Q, vfpuaddr_uq, PseudoLV_QU, PseudoSV_QU>;
