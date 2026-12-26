@@ -244,6 +244,18 @@ static ArrayRef<unsigned> getColumns(MVT VT) {
   return Quads;
 }
 
+/// The columns or the rows of a matrix
+static ArrayRef<unsigned> getLines(MVT VT, bool Rows) {
+  static const unsigned Quads[] = {Mips::vqr0, Mips::vqr1, Mips::vqr2,
+                                   Mips::vqr3};
+  static const unsigned Triples[] = {Mips::vtr00, Mips::vtr01, Mips::vtr02};
+  if (!Rows)
+    return getColumns(VT);
+  if (VT == MVT::v9f32)
+    return Triples;
+  return Quads;
+}
+
 /// A move with a prefix for the source
 static SDValue getMove(SelectionDAG &DAG, const SDLoc &DL, SDValue V,
                        unsigned Prefix) {
@@ -416,9 +428,6 @@ static SDValue buildMatrixFromVectors(SDNode *N, SelectionDAG &DAG) {
   EVT VT = N->getValueType(0);
   unsigned Size = VT == MVT::v9f32 ? 3 : 4;
   MVT Column = getColumnType(VT.getSimpleVT());
-  static const unsigned RowQuads[] = {Mips::vqr0, Mips::vqr1, Mips::vqr2,
-                                      Mips::vqr3};
-  static const unsigned RowTriples[] = {Mips::vtr00, Mips::vtr01, Mips::vtr02};
   for (bool Rows : {false, true}) {
     SmallVector<SDValue, 4> Sources(Size);
     bool Match = true;
@@ -438,13 +447,77 @@ static SDValue buildMatrixFromVectors(SDNode *N, SelectionDAG &DAG) {
     }
     if (!Match || !all_of(Sources, [](SDValue V) { return bool(V); }))
       continue;
-    ArrayRef<unsigned> Indices = getColumns(VT.getSimpleVT());
-    if (Rows)
-      Indices = Size == 3 ? ArrayRef<unsigned>(RowTriples)
-                          : ArrayRef<unsigned>(RowQuads);
-    return getSequence(DAG, SDLoc(N), VT, Sources, Indices);
+    return getSequence(DAG, SDLoc(N), VT, Sources,
+                       getLines(VT.getSimpleVT(), Rows));
   }
   return SDValue();
+}
+
+/// A shuffle of two matrices whose columns, or whose rows, are each a column or
+/// a row of one of them. Moved is how many of them do not stay in place.
+static SDValue shuffleLines(SelectionDAG &DAG, const SDLoc &DL, EVT VT,
+                            ArrayRef<SDValue> V, ArrayRef<int> Mask,
+                            bool Rows, unsigned &Moved) {
+  const TargetLowering &TLI = DAG.getTargetLoweringInfo();
+  const TargetRegisterInfo &TRI = *DAG.getSubtarget().getRegisterInfo();
+  int N = VT.getVectorNumElements(), Size = N == 9 ? 3 : 4;
+  MVT Line = getColumnType(VT.getSimpleVT());
+  const TargetRegisterClass *MatrixRC = TLI.getRegClassFor(VT.getSimpleVT());
+  const TargetRegisterClass *LineRC = TLI.getRegClassFor(Line);
+  ArrayRef<unsigned> Indices = getLines(VT.getSimpleVT(), Rows);
+
+  // Where each line comes from; no index for one that does not matter
+  int From[4] = {-1, -1, -1, -1};
+  unsigned Index[4] = {0, 0, 0, 0};
+  int InPlace[2] = {0, 0};
+  for (int L = 0; L != Size; ++L) {
+    int Lanes[4];
+    for (int I = 0; I != Size; ++I) {
+      int M = Mask[Rows ? I * Size + L : L * Size + I];
+      Lanes[I] = M < 0 ? -1 : M % N;
+      if (M < 0)
+        continue;
+      if (From[L] >= 0 && From[L] != M / N)
+        return SDValue();
+      From[L] = M / N;
+    }
+    if (From[L] < 0) {
+      ++InPlace[0];
+      ++InPlace[1];
+      continue;
+    }
+    Index[L] = findSubRegister(TRI, MatrixRC, VT, LineRC, Line,
+                               ArrayRef<int>(Lanes, Size));
+    if (!Index[L])
+      return SDValue();
+    // Some numbers may not matter: more than one line can do.
+    bool Stays = true;
+    for (int I = 0; I != Size; ++I)
+      Stays &= Lanes[I] < 0 || Lanes[I] == (Rows ? I * Size + L : L * Size + I);
+    if (Stays) {
+      Index[L] = Indices[L];
+      ++InPlace[From[L]];
+    }
+  }
+
+  int Base = InPlace[1] > InPlace[0] ? 1 : 0;
+  Moved = Size - InPlace[Base];
+  if (InPlace[Base]) {
+    // Put the other lines in a matrix.
+    SDValue Result = V[Base];
+    for (int L = 0; L != Size; ++L)
+      if (From[L] >= 0 && (From[L] != Base || Index[L] != Indices[L]))
+        Result = DAG.getTargetInsertSubreg(
+            Indices[L], DL, VT, Result,
+            DAG.getTargetExtractSubreg(Index[L], DL, Line, V[From[L]]));
+    return Result;
+  }
+  SmallVector<SDValue, 4> Lines;
+  for (int L = 0; L != Size; ++L)
+    Lines.push_back(From[L] < 0 ? getUndef(DAG, DL, Line)
+                                : DAG.getTargetExtractSubreg(
+                                      Index[L], DL, Line, V[From[L]]));
+  return getSequence(DAG, DL, VT, Lines, Indices);
 }
 
 SDValue MipsSETargetLowering::lowerVFPUShuffle(SDValue Op,
@@ -457,8 +530,18 @@ SDValue MipsSETargetLowering::lowerVFPUShuffle(SDValue Op,
 
   if (isMatrix(VT)) {
     int Size = VT == MVT::v9f32 ? 3 : 4;
-    // The transposed matrix
-    if (V[1].isUndef() && all_of(enumerate(Mask), [&](auto P) {
+    bool HasFreeLine = false;
+    for (int L = 0; L != Size; ++L) {
+      bool FreeColumn = true, FreeRow = true;
+      for (int I = 0; I != Size; ++I) {
+        FreeColumn &= Mask[L * Size + I] < 0;
+        FreeRow &= Mask[I * Size + L] < 0;
+      }
+      HasFreeLine |= FreeColumn || FreeRow;
+    }
+    // The transposed matrix. When some of its lines do not matter, moving the
+    // others is better.
+    if (V[1].isUndef() && !HasFreeLine && all_of(enumerate(Mask), [&](auto P) {
           int I = P.index();
           return P.value() < 0 || P.value() == I % Size * Size + I / Size;
         }))
@@ -466,6 +549,15 @@ SDValue MipsSETargetLowering::lowerVFPUShuffle(SDValue Op,
                                                   : Mips::PseudoVMTRN_Q,
                                         DL, VT, V[0]),
                      0);
+    // The columns, or the rows, may come whole from a column or a row.
+    unsigned MovedColumns, MovedRows;
+    SDValue ByColumns =
+        shuffleLines(DAG, DL, VT, V, Mask, false, MovedColumns);
+    SDValue ByRows = shuffleLines(DAG, DL, VT, V, Mask, true, MovedRows);
+    if (ByColumns && (!ByRows || MovedColumns <= MovedRows))
+      return ByColumns;
+    if (ByRows)
+      return ByRows;
     MVT Column = getColumnType(VT.getSimpleVT());
     ArrayRef<unsigned> Indices = getColumns(VT.getSimpleVT());
     SmallVector<SDValue, 4> Columns;

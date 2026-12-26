@@ -53,6 +53,7 @@ FunctionPass *createMipsPostLegalizeCombiner(bool IsOptNone);
 FunctionPass *createMipsMulMulBugPass();
 FunctionPass *createMipsSetMachineRegisterFlagsPass();
 FunctionPass *createMipsLoopAccumulatorPass();
+FunctionPass *createMipsVFPUMatricesPass();
 FunctionPass *createMipsVFPUFoldPrefixesPass();
 FunctionPass *createMipsVFPUExpandPass();
 
@@ -70,6 +71,7 @@ void initializeMipsMulMulBugFixPass(PassRegistry &);
 void initializeMipsPostLegalizerCombinerPass(PassRegistry &);
 void initializeMipsPreLegalizerCombinerPass(PassRegistry &);
 void initializeMipsSetMachineRegisterFlagsPass(PassRegistry &);
+void initializeMipsVFPUMatricesPass(PassRegistry &);
 void initializeMipsVFPUFoldPrefixesPass(PassRegistry &);
 void initializeMipsVFPUExpandPass(PassRegistry &);
 } // namespace llvm

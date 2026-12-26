@@ -4372,6 +4372,9 @@ MipsTargetLowering::getConstraintType(StringRef Constraint) const {
   //       jump. This will always be $25 for -mabicalls.
   // 'l' : The lo register. 1 word storage.
   // 'x' : The hilo register pair. Double word storage.
+  // 'Yc', 'Yr' : A column and a row of the VFPU.
+  if (Subtarget.hasVFPU() && (Constraint == "Yc" || Constraint == "Yr"))
+    return C_RegisterClass;
   if (Constraint.size() == 1) {
     switch (Constraint[0]) {
       default : break;
@@ -4633,6 +4636,17 @@ MipsTargetLowering::getRegForInlineAsmConstraint(const TargetRegisterInfo *TRI,
       // This will generate an error message
       return std::make_pair(0U, nullptr);
     }
+  }
+
+  if (Subtarget.hasVFPU() && (Constraint == "Yc" || Constraint == "Yr")) {
+    static const TargetRegisterClass *const Lines[2][3] = {
+        {&Mips::VFPR_CPRegClass, &Mips::VFPR_CTRegClass, &Mips::VFPR_CQRegClass},
+        {&Mips::VFPR_RPRegClass, &Mips::VFPR_RTRegClass,
+         &Mips::VFPR_RQRegClass}};
+    for (const TargetRegisterClass *RC : Lines[Constraint == "Yr"])
+      if (VT != MVT::Other && TRI->isTypeLegalForClass(*RC, VT))
+        return std::make_pair(0U, RC);
+    return std::make_pair(0U, nullptr);
   }
 
   // A register of the VFPU by its name: {S000}, {C010}, {M400}. The size is the

@@ -280,6 +280,14 @@ public:
         return false;
       Info.setAllowsRegister();
       return true;
+    case 'Y':
+      // Yc and Yr: a column and a row of the VFPU
+      if (HasVFPU && (Name[1] == 'c' || Name[1] == 'r')) {
+        Info.setAllowsRegister();
+        Name++;
+        return true;
+      }
+      return false;
     case 'f': // floating-point registers.
       Info.setAllowsRegister();
       return FloatABI != SoftFloat;
@@ -310,6 +318,13 @@ public:
     switch (*Constraint) {
     case 'Z': // Two-character constraint; add "^" hint for later parsing.
       if (Constraint[1] == 'C') {
+        R = std::string("^") + std::string(Constraint, 2);
+        Constraint++;
+        return R;
+      }
+      break;
+    case 'Y': // Yc and Yr
+      if (Constraint[1] == 'c' || Constraint[1] == 'r') {
         R = std::string("^") + std::string(Constraint, 2);
         Constraint++;
         return R;

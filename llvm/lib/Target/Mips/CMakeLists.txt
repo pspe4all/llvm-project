@@ -70,6 +70,7 @@ add_llvm_target(MipsCodeGen
   MipsMulMulBugPass.cpp
   MipsVFPUISelLowering.cpp
   MipsLoopAccumulator.cpp
+  MipsVFPUMatrices.cpp
   MipsVFPUPasses.cpp
 
   LINK_COMPONENTS

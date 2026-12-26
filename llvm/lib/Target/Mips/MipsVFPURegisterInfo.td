@@ -223,6 +223,8 @@ def VFPR_PA : VFPUClass<[v2f32, v2i32], 64, 32,
 
 def VFPR_CT : VFPUClass<[v3f32, v3i32], 96, 32,
                         VFPUList<"C", [0, 1, 2, 3], [0], "_T">.Regs>;
+def VFPR_RT : VFPUClass<[v3f32, v3i32], 96, 32,
+                        VFPUList<"R", [0], [0, 1, 2, 3], "_T">.Regs>;
 def VFPR_T : VFPUClass<[v3f32, v3i32], 96, 32,
                        (add VFPR_CT,
                         VFPUList<"R", [0], [0, 1, 2, 3], "_T">.Regs,

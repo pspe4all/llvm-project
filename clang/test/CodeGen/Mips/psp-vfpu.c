@@ -36,6 +36,14 @@ v4 assembly(v4 a) {
   return r;
 }
 
+// CHECK-LABEL: @lines(
+// CHECK: asm "vadd.q $0, $1, $2", "=^Yr,^Yr,^Yc,
+v4 lines(v4 a, v4 b) {
+  v4 r;
+  __asm__("vadd.q %0, %1, %2" : "=Yr"(r) : "Yr"(a), "Yc"(b));
+  return r;
+}
+
 #ifdef __vfpu_enabled__
 // CHECK-LABEL: @enabled(
 void enabled(void) {}

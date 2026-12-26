@@ -71,6 +71,7 @@ extern "C" LLVM_ABI LLVM_EXTERNAL_VISIBILITY void LLVMInitializeMipsTarget() {
   initializeMipsDAGToDAGISelLegacyPass(*PR);
   initializeMipsSetMachineRegisterFlagsPass(*PR);
   initializeMipsLoopAccumulatorPass(*PR);
+  initializeMipsVFPUMatricesPass(*PR);
   initializeMipsVFPUFoldPrefixesPass(*PR);
   initializeMipsVFPUExpandPass(*PR);
 }
@@ -211,6 +212,7 @@ public:
   }
 
   void addIRPasses() override;
+  bool addPreISel() override;
   bool addInstSelector() override;
   void addPreEmitPass() override;
   void addMachineSSAOptimization() override;
@@ -243,6 +245,12 @@ void MipsPassConfig::addIRPasses() {
   if (getMipsSubtarget().inMips16HardFloat())
     addPass(createMips16HardFloatPass());
 }
+bool MipsPassConfig::addPreISel() {
+  if (getOptLevel() != CodeGenOptLevel::None)
+    addPass(createMipsVFPUMatricesPass());
+  return false;
+}
+
 // Install an instruction selector pass using
 // the ISelDag to gen Mips code.
 bool MipsPassConfig::addInstSelector() {
