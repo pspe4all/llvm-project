@@ -457,6 +457,10 @@ void MipsSEFrameLowering::emitPrologue(MachineFunction &MF,
       int64_t Offset = MFI.getObjectOffset(I.getFrameIdx());
       MCRegister Reg = I.getReg();
 
+      // The registers of the VFPU have no number for a debugger.
+      if (Mips::VFPR_QRegClass.contains(Reg))
+        continue;
+
       // If Reg is a double precision register, emit two cfa_offsets,
       // one for each of the paired single precision registers.
       if (Mips::AFGR64RegClass.contains(Reg)) {
@@ -878,7 +882,7 @@ void MipsSEFrameLowering::processFunctionBeforeFrameFinalized(
 
   // MSA has a minimum offset of 10 bits signed. If there is a variable
   // sized object on the stack, the estimation cannot account for it.
-  if (isIntN(STI.hasMSA() ? 10 : 16, MaxSPOffset) &&
+  if (isIntN(STI.hasMSA() ? 10 : STI.hasVFPU() ? 15 : 16, MaxSPOffset) &&
       !MF.getFrameInfo().hasVarSizedObjects())
     return;
 

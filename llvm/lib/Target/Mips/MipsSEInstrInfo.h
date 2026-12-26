@@ -88,6 +88,10 @@ private:
                              bool IsKill, int FI, int64_t Offset,
                              MachineMemOperand *MMO, bool IsStore) const;
 
+  bool copyVFPURegister(MachineBasicBlock &MBB, MachineBasicBlock::iterator I,
+                        const DebugLoc &DL, Register DestReg, Register SrcReg,
+                        bool KillSrc) const;
+
   unsigned getAnalyzableBrOpc(unsigned Opc) const override;
 
   void expandRetRA(MachineBasicBlock &MBB, MachineBasicBlock::iterator I) const;

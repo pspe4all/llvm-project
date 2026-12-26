@@ -180,6 +180,8 @@ public:
 };
 
 FunctionPass *createMipsMulMulBugFixLegacyPass();
+FunctionPass *createMipsVFPUFoldPrefixesPass();
+FunctionPass *createMipsVFPUExpandPass();
 
 InstructionSelector *
 createMipsInstructionSelector(const MipsTargetMachine &, const MipsSubtarget &,
@@ -193,6 +195,8 @@ void initializeMipsDelaySlotFillerLegacyPass(PassRegistry &);
 void initializeMipsMulMulBugFixLegacyPass(PassRegistry &);
 void initializeMipsPostLegalizerCombinerLegacyPass(PassRegistry &);
 void initializeMipsPreLegalizerCombinerLegacyPass(PassRegistry &);
+void initializeMipsVFPUFoldPrefixesPass(PassRegistry &);
+void initializeMipsVFPUExpandPass(PassRegistry &);
 } // namespace llvm
 
 #endif

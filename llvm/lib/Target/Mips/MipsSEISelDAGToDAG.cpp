@@ -529,6 +529,43 @@ bool MipsSEDAGToDAGISel::selectIntAddrSImm10Lsl2(SDValue Addr, SDValue &Base,
   return selectAddrDefault(Addr, Base, Offset);
 }
 
+bool MipsSEDAGToDAGISel::selectVFPUAddrMode(SDValue Addr, SDValue &Base,
+                                            SDValue &Offset,
+                                            unsigned Last) const {
+  if (selectAddrFrameIndex(Addr, Base, Offset))
+    return true;
+  if (CurDAG->isBaseWithConstantOffset(Addr)) {
+    int64_t Imm = cast<ConstantSDNode>(Addr.getOperand(1))->getSExtValue();
+    if (Imm % 4 == 0 && isInt<16>(Imm) && isInt<16>(Imm + Last)) {
+      SDValue From = Addr.getOperand(0);
+      if (auto *FIN = dyn_cast<FrameIndexSDNode>(From))
+        From = CurDAG->getTargetFrameIndex(FIN->getIndex(), From.getValueType());
+      Base = From;
+      Offset = CurDAG->getSignedTargetConstant(Imm, SDLoc(Addr),
+                                               Addr.getValueType());
+      return true;
+    }
+  } else if (Last == 0 && Addr.getOpcode() == ISD::ADD &&
+             Addr.getOperand(1).getOpcode() == MipsISD::Lo) {
+    // The low half of an address, if its two low bits are 0
+    SDValue Symbol = Addr.getOperand(1).getOperand(0);
+    int64_t Imm = 1;
+    if (auto *G = dyn_cast<GlobalAddressSDNode>(Symbol)) {
+      if (G->getGlobal()->getPointerAlignment(CurDAG->getDataLayout()) >=
+          Align(4))
+        Imm = G->getOffset();
+    } else if (auto *C = dyn_cast<ConstantPoolSDNode>(Symbol)) {
+      Imm = C->getOffset();
+    }
+    if (Imm % 4 == 0) {
+      Base = Addr.getOperand(0);
+      Offset = Symbol;
+      return true;
+    }
+  }
+  return selectAddrDefault(Addr, Base, Offset);
+}
+
 bool MipsSEDAGToDAGISel::selectIntAddrSImm10Lsl3(SDValue Addr, SDValue &Base,
                                                  SDValue &Offset) const {
   if (selectAddrFrameIndex(Addr, Base, Offset))

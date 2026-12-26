@@ -276,6 +276,11 @@ namespace {
 
 char MipsDelaySlotFillerLegacy::ID = 0;
 
+static bool isVFPUPrefix(const MachineInstr &MI) {
+  return MI.getOpcode() == Mips::VPFXS || MI.getOpcode() == Mips::VPFXT ||
+         MI.getOpcode() == Mips::VPFXD;
+}
+
 static bool hasUnoccupiedSlot(const MachineInstr *MI) {
   return MI->hasDelaySlot() && !MI->isBundledWithSucc();
 }
@@ -806,6 +811,11 @@ static bool searchRange(MachineBasicBlock &MBB, IterTy Begin, IterTy End,
       RegDU.update(*CurrI, 0, CurrI->getNumOperands());
       continue;
     }
+
+    // A prefix of the VFPU is for the instruction that follows it.
+    const MachineInstr *Before = CurrI->getPrevNode();
+    if (isVFPUPrefix(*CurrI) || (Before && isVFPUPrefix(*Before)))
+      break;
 
     assert((!CurrI->isCall() && !CurrI->isReturn() && !CurrI->isBranch()) &&
            "Cannot put calls, returns or branches in delay slot.");

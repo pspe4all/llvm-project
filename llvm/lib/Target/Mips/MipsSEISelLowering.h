@@ -76,6 +76,14 @@ using TargetRegisterClass = MCRegisterClass;
 
     SDValue lowerR5900FPOp(SDValue Op, SelectionDAG &DAG,
                            RTLIB::Libcall LC) const;
+    /// The vectors and matrices of the VFPU, in MipsVFPUISelLowering.cpp
+    void addVFPUTypes();
+    SDValue lowerVFPUOperation(SDValue Op, SelectionDAG &DAG) const;
+    SDValue lowerVFPUBuildVector(SDValue Op, SelectionDAG &DAG) const;
+    SDValue lowerVFPUShuffle(SDValue Op, SelectionDAG &DAG) const;
+    SDValue lowerVFPUSelect(SDValue Op, SelectionDAG &DAG) const;
+    SDValue performVFPUCombine(SDNode *N, DAGCombinerInfo &DCI) const;
+
     SDValue lowerLOAD(SDValue Op, SelectionDAG &DAG) const;
     SDValue lowerSTORE(SDValue Op, SelectionDAG &DAG) const;
     SDValue lowerBITCAST(SDValue Op, SelectionDAG &DAG) const;

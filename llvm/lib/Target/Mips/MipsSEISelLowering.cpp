@@ -165,8 +165,13 @@ MipsSETargetLowering::MipsSETargetLowering(const MipsTargetMachine &TM,
         {ISD::AND, ISD::OR, ISD::SRA, ISD::VSELECT, ISD::XOR, ISD::FP_TO_UINT});
   }
 
+  if (Subtarget.hasVFPU())
+    addVFPUTypes();
+
   if (!Subtarget.useSoftFloat()) {
-    addRegisterClass(MVT::f32, &Mips::FGR32RegClass);
+    // What the FPU still does then is between two copies.
+    addRegisterClass(MVT::f32, Subtarget.useVFPUFloat() ? &Mips::VFPR_SRegClass
+                                                        : &Mips::FGR32RegClass);
 
     // The rounding mode is in FCSR.
     setOperationAction(ISD::GET_ROUNDING, MVT::i32, Custom);
@@ -581,8 +586,18 @@ SDValue MipsSETargetLowering::lowerFP_TO_FP16(SDValue Op,
 }
 
 bool MipsSETargetLowering::allowsMisalignedMemoryAccesses(
-    EVT VT, unsigned, Align, MachineMemOperand::Flags, unsigned *Fast) const {
+    EVT VT, unsigned, Align Alignment, MachineMemOperand::Flags,
+    unsigned *Fast) const {
   MVT::SimpleValueType SVT = VT.getSimpleVT().SimpleTy;
+
+  // A vector of the VFPU can be loaded one number at a time.
+  if (Subtarget.hasVFPU() && VT.isVector()) {
+    if (Alignment < Align(4) || !isTypeLegal(VT))
+      return false;
+    if (Fast)
+      *Fast = 1;
+    return true;
+  }
 
   if (Subtarget.systemSupportsUnalignedAccess()) {
     // MIPS32r6/MIPS64r6 is required to support unaligned access. It's
@@ -609,6 +624,11 @@ bool MipsSETargetLowering::allowsMisalignedMemoryAccesses(
 
 SDValue MipsSETargetLowering::LowerOperation(SDValue Op,
                                              SelectionDAG &DAG) const {
+  if (Subtarget.hasVFPU() &&
+      (Op.getValueType().isVector() ||
+       (Op.getNumOperands() && Op.getOperand(0).getValueType().isVector())))
+    return lowerVFPUOperation(Op, DAG);
+
   switch(Op.getOpcode()) {
   case ISD::LOAD:  return lowerLOAD(Op, DAG);
   case ISD::STORE: return lowerSTORE(Op, DAG);
@@ -1238,6 +1258,10 @@ SDValue
 MipsSETargetLowering::PerformDAGCombine(SDNode *N, DAGCombinerInfo &DCI) const {
   SelectionDAG &DAG = DCI.DAG;
   SDValue Val;
+
+  if (Subtarget.hasVFPU())
+    if (SDValue V = performVFPUCombine(N, DCI))
+      return V;
 
   switch (N->getOpcode()) {
   case ISD::FDIV: {

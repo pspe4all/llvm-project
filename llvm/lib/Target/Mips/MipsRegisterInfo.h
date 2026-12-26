@@ -40,6 +40,9 @@ public:
   const uint32_t *getCallPreservedMask(const MachineFunction &MF,
                                        CallingConv::ID) const override;
   static const uint32_t *getMips16RetHelperMask();
+  static const uint32_t *getNoVFPUPreservedMask();
+  const uint32_t *
+  getCustomEHPadPreservedMask(const MachineFunction &MF) const override;
 
   BitVector getReservedRegs(const MachineFunction &MF) const override;
 

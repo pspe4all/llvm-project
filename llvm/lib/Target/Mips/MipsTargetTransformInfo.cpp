@@ -7,6 +7,7 @@
 //===----------------------------------------------------------------------===//
 
 #include "MipsTargetTransformInfo.h"
+#include "llvm/Support/CommandLine.h"
 
 using namespace llvm;
 
@@ -14,6 +15,27 @@ bool MipsTTIImpl::hasDivRemOp(Type *DataType, bool IsSigned) const {
   EVT VT = TLI->getValueType(DL, DataType);
   return TLI->isOperationLegalOrCustom(IsSigned ? ISD::SDIVREM : ISD::UDIVREM,
                                        VT);
+}
+
+// A vector that the program does not ask for would have to come from the FPU, one
+// number at a time through a general register. So the VFPU is only for the vectors
+// of the source, unless this option is there.
+static cl::opt<bool>
+    VectorizeForVFPU("mips-vfpu-vectorize", cl::init(false), cl::Hidden,
+                     cl::desc("Let the vectorizers use the VFPU"));
+
+unsigned MipsTTIImpl::getNumberOfRegisters(unsigned ClassID) const {
+  if (ST->hasVFPU() && ClassID == 1)
+    return VectorizeForVFPU ? 32 : 0;
+  return BaseT::getNumberOfRegisters(ClassID);
+}
+
+TypeSize MipsTTIImpl::getRegisterBitWidth(
+    TargetTransformInfo::RegisterKind K) const {
+  if (ST->hasVFPU() && VectorizeForVFPU &&
+      K == TargetTransformInfo::RGK_FixedWidthVector)
+    return TypeSize::getFixed(128);
+  return BaseT::getRegisterBitWidth(K);
 }
 
 bool MipsTTIImpl::isLSRCostLess(const TargetTransformInfo::LSRCost &C1,

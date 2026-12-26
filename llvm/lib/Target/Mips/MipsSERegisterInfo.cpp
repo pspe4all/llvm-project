@@ -59,6 +59,22 @@ static inline unsigned
 getLoadStoreOffsetSizeInBits(const MipsSubtarget &Subtarget,
                              const unsigned Opcode, const MachineOperand &MO) {
   switch (Opcode) {
+  // The last access of these is up to 60 bytes further.
+  case Mips::PseudoLV_P:
+  case Mips::PseudoLV_T:
+  case Mips::PseudoLV_QU:
+  case Mips::PseudoLV_M2:
+  case Mips::PseudoLV_M3:
+  case Mips::PseudoLV_M4:
+  case Mips::PseudoLV_M4U:
+  case Mips::PseudoSV_P:
+  case Mips::PseudoSV_T:
+  case Mips::PseudoSV_QU:
+  case Mips::PseudoSV_M2:
+  case Mips::PseudoSV_M3:
+  case Mips::PseudoSV_M4:
+  case Mips::PseudoSV_M4U:
+    return 15;
   case Mips::LD_B:
   case Mips::ST_B:
     return 10;

@@ -79,6 +79,105 @@ Register MipsSEInstrInfo::isStoreToStackSlot(const MachineInstr &MI,
   return 0;
 }
 
+bool MipsSEInstrInfo::copyVFPURegister(MachineBasicBlock &MBB,
+                                       MachineBasicBlock::iterator I,
+                                       const DebugLoc &DL, Register DestReg,
+                                       Register SrcReg, bool KillSrc) const {
+  if (Mips::VFPR_SRegClass.contains(SrcReg) &&
+      Mips::GPR32RegClass.contains(DestReg)) {
+    BuildMI(MBB, I, DL, get(Mips::MFV), DestReg)
+        .addReg(SrcReg, getKillRegState(KillSrc));
+    return true;
+  }
+  if (Mips::VFPR_SRegClass.contains(DestReg) &&
+      Mips::GPR32RegClass.contains(SrcReg)) {
+    BuildMI(MBB, I, DL, get(Mips::MTV), DestReg)
+        .addReg(SrcReg, getKillRegState(KillSrc));
+    return true;
+  }
+  for (auto [RC, Opc] : {std::pair{&Mips::VFPR_SRegClass, Mips::VMOV_S},
+                         std::pair{&Mips::VFPR_PRegClass, Mips::VMOV_P},
+                         std::pair{&Mips::VFPR_TRegClass, Mips::VMOV_T},
+                         std::pair{&Mips::VFPR_QRegClass, Mips::VMOV_Q},
+                         std::pair{&Mips::VFPR_M2RegClass, Mips::VMMOV_P},
+                         std::pair{&Mips::VFPR_M4RegClass, Mips::VMMOV_Q}})
+    if (RC->contains(DestReg, SrcReg)) {
+      BuildMI(MBB, I, DL, get(Opc), DestReg)
+          .addReg(SrcReg, getKillRegState(KillSrc));
+      return true;
+    }
+
+  // Between the FPU and the VFPU, when a float can be in both
+  if (Subtarget.useVFPUFloat() &&
+      ((Mips::VFPR_SRegClass.contains(DestReg) &&
+        Mips::FGR32RegClass.contains(SrcReg)) ||
+       (Mips::FGR32RegClass.contains(DestReg) &&
+        Mips::VFPR_SRegClass.contains(SrcReg)))) {
+    bool ToVFPU = Mips::FGR32RegClass.contains(SrcReg);
+    BuildMI(MBB, I, DL, get(ToVFPU ? Mips::MFC1 : Mips::MFV), Mips::R1)
+        .addReg(SrcReg, getKillRegState(KillSrc));
+    BuildMI(MBB, I, DL, get(ToVFPU ? Mips::MTV : Mips::MTC1), DestReg)
+        .addReg(Mips::R1, RegState::Kill);
+    return true;
+  }
+
+  // The rest goes by parts. No part may be written before it is read.
+  auto CopyParts = [&](ArrayRef<unsigned> To, ArrayRef<unsigned> From,
+                       unsigned Opc, bool Backward) {
+    for (unsigned J = 0, E = To.size(); J != E; ++J) {
+      unsigned Part = Backward ? E - 1 - J : J;
+      auto MIB = BuildMI(MBB, I, DL, get(Opc), RI.getSubReg(DestReg, To[Part]))
+                     .addReg(RI.getSubReg(SrcReg, From[Part]))
+                     .addReg(SrcReg, RegState::Implicit |
+                                         getKillRegState(KillSrc && J + 1 == E));
+      if (J == 0)
+        MIB.addReg(DestReg, RegState::ImplicitDefine);
+    }
+    return true;
+  };
+  if (Mips::VFPR_M3RegClass.contains(DestReg, SrcReg)) {
+    static const unsigned Columns[] = {Mips::vtc00, Mips::vtc10, Mips::vtc20};
+    // The column where a matrix starts
+    bool Backward = (RI.getEncodingValue(DestReg) & 3) >
+                    (RI.getEncodingValue(SrcReg) & 3);
+    return CopyParts(Columns, Columns, Mips::VMOV_T, Backward);
+  }
+  // A vector of 4 numbers and a matrix of 2x2 have the same type.
+  bool FromMatrix = Mips::VFPR_M2RegClass.contains(SrcReg) &&
+                    Mips::VFPR_QRegClass.contains(DestReg);
+  bool ToMatrix = Mips::VFPR_QRegClass.contains(SrcReg) &&
+                  Mips::VFPR_M2RegClass.contains(DestReg);
+  if (FromMatrix || ToMatrix) {
+    static const unsigned Halves[] = {Mips::vpc00, Mips::vpc02};
+    static const unsigned Columns[] = {Mips::vpc00, Mips::vpc10};
+    ArrayRef<unsigned> To = ToMatrix ? Columns : Halves;
+    ArrayRef<unsigned> From = ToMatrix ? Halves : Columns;
+    bool Backward = RI.regsOverlap(RI.getSubReg(DestReg, To[0]),
+                                   RI.getSubReg(SrcReg, From[1]));
+    return CopyParts(To, From, Mips::VMOV_P, Backward);
+  }
+  return false;
+}
+
+/// The instruction that loads or stores a register of the VFPU, or 0
+static unsigned getVFPUSpillOpcode(const TargetRegisterClass *RC, bool Load) {
+  if (Mips::VFPR_SRegClass.hasSubClassEq(RC))
+    return Load ? Mips::LV_S : Mips::SV_S;
+  if (Mips::VFPR_PRegClass.hasSubClassEq(RC))
+    return Load ? Mips::PseudoLV_P : Mips::PseudoSV_P;
+  if (Mips::VFPR_TRegClass.hasSubClassEq(RC))
+    return Load ? Mips::PseudoLV_T : Mips::PseudoSV_T;
+  if (Mips::VFPR_QRegClass.hasSubClassEq(RC))
+    return Load ? Mips::LV_Q : Mips::SV_Q;
+  if (Mips::VFPR_M2RegClass.hasSubClassEq(RC))
+    return Load ? Mips::PseudoLV_M2 : Mips::PseudoSV_M2;
+  if (Mips::VFPR_M3RegClass.hasSubClassEq(RC))
+    return Load ? Mips::PseudoLV_M3 : Mips::PseudoSV_M3;
+  if (Mips::VFPR_M4RegClass.hasSubClassEq(RC))
+    return Load ? Mips::PseudoLV_M4 : Mips::PseudoSV_M4;
+  return 0;
+}
+
 void MipsSEInstrInfo::copyPhysReg(MachineBasicBlock &MBB,
                                   MachineBasicBlock::iterator I,
                                   const DebugLoc &DL, Register DestReg,
@@ -86,6 +185,10 @@ void MipsSEInstrInfo::copyPhysReg(MachineBasicBlock &MBB,
                                   bool RenamableDest, bool RenamableSrc) const {
   unsigned Opc = 0, ZeroReg = 0;
   bool isMicroMips = Subtarget.inMicroMipsMode();
+
+  if (Subtarget.hasVFPU() &&
+      copyVFPURegister(MBB, I, DL, DestReg, SrcReg, KillSrc))
+    return;
 
   if (Mips::GPR32RegClass.contains(DestReg)) { // Copy to CPU Reg.
     if (Mips::GPR32RegClass.contains(SrcReg)) {
@@ -270,7 +373,9 @@ void MipsSEInstrInfo::storeRegToStack(MachineBasicBlock &MBB,
 
   unsigned Opc = 0;
 
-  if (Mips::GPR32RegClass.hasSubClassEq(RC))
+  if (unsigned VFPUOpc = getVFPUSpillOpcode(RC, false))
+    Opc = VFPUOpc;
+  else if (Mips::GPR32RegClass.hasSubClassEq(RC))
     Opc = Subtarget.hasNanoMips() ? Mips::SW_NM : Mips::SW;
   else if (Mips::GPR64RegClass.hasSubClassEq(RC))
     Opc = Mips::SD;
@@ -356,7 +461,9 @@ void MipsSEInstrInfo::loadRegFromStack(MachineBasicBlock &MBB,
       Func.hasFnAttribute("interrupt") &&
       (DestReg == Mips::LO0 || DestReg == Mips::HI0 || IsDSPAccHalf);
 
-  if (Mips::GPR32RegClass.hasSubClassEq(RC))
+  if (unsigned VFPUOpc = getVFPUSpillOpcode(RC, true))
+    Opc = VFPUOpc;
+  else if (Mips::GPR32RegClass.hasSubClassEq(RC))
     Opc = Subtarget.hasNanoMips() ? Mips::LW_NM : Mips::LW;
   else if (Mips::GPR64RegClass.hasSubClassEq(RC))
     Opc = Mips::LD;

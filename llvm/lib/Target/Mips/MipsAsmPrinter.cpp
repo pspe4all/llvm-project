@@ -648,6 +648,11 @@ void MipsAsmPrinter::printOperand(const MachineInstr *MI, int opNum,
 
   switch (MO.getType()) {
     case MachineOperand::MO_Register:
+      if (StringRef Name = MipsInstPrinter::getRegisterName(MO.getReg());
+          Mips::VFPR_SRegClass.contains(MO.getReg()) || Name.contains('.')) {
+        O << Name.split('.').first;
+        break;
+      }
       O << '$'
         << StringRef(MipsInstPrinter::getRegisterName(MO.getReg())).lower();
       break;
