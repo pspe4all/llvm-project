@@ -516,6 +516,14 @@ let DecoderMethod = "DecodeVFPUMem", AddedComplexity = 0 in {
   }
 }
 
+// An address that is only a multiple of 4
+let mayLoad = 1 in
+def ULV_Q : MipsAsmPseudoInst<(outs VQOpnd:$vt), (ins MemBase:$base, mem_vfpu:$offset),
+                              "ulv.q\t$vt, ${offset}(${base})">;
+let mayStore = 1 in
+def USV_Q : MipsAsmPseudoInst<(outs), (ins VQOpnd:$vt, MemBase:$base, mem_vfpu:$offset),
+                              "usv.q\t$vt, ${offset}(${base})">;
+
 // Branches on one of the results of a comparison
 let isBranch = 1, isTerminator = 1, hasDelaySlot = 1, Uses = [VFPU_CC],
     Defs = [R1] in {

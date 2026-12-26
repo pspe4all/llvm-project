@@ -145,6 +145,9 @@ class MipsSubtarget : public MipsGenSubtargetInfo {
   // UseVFPUFloat - A float is in a register of the VFPU, not of the FPU.
   bool UseVFPUFloat = false;
 
+  // UseVFPURaw - The assembler does nothing about the errata of the VFPU.
+  bool UseVFPURaw = false;
+
   // CPU supports cnMIPS (Cavium Networks Octeon CPU).
   bool HasCnMips;
 

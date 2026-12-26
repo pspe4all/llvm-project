@@ -90,6 +90,9 @@ def FeatureVFPU        : SubtargetFeature<"vfpu", "HasVFPU",
 def FeatureVFPUFloat   : SubtargetFeature<"vfpu-float", "UseVFPUFloat",
                                 "true", "Keep the floats in the VFPU registers",
                                 [FeatureVFPU]>;
+def FeatureVFPURaw     : SubtargetFeature<"vfpu-raw", "UseVFPURaw", "true",
+                                "Assemble as they are the VFPU instructions "
+                                "that have errata">;
 def FeatureMips1       : SubtargetFeature<"mips1", "MipsArchVersion", "Mips1",
                                 "Mips I ISA Support">;
 def FeatureMips2       : SubtargetFeature<"mips2", "MipsArchVersion", "Mips2",
