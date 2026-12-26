@@ -3624,3 +3624,5 @@ include "NanoMipsInstrInfo.td"
 
 // Allegrex (PlayStation Portable)
 include "MipsAllegrexInstrInfo.td"
+// Its vector unit
+include "MipsVFPUInstrInfo.td"
