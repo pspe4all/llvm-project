@@ -791,7 +791,10 @@ void MipsSEInstrInfo::expandPseudoMTLoHi(MachineBasicBlock &MBB,
     HiInst.addReg(DstHi, RegState::Define);
   }
 
-  LoInst.addReg(SrcLo.getReg(), getKillRegState(SrcLo.isKill()));
+  // MTHI still reads the register if both sources are the same.
+  LoInst.addReg(SrcLo.getReg(),
+                getKillRegState(SrcLo.isKill() &&
+                                SrcLo.getReg() != SrcHi.getReg()));
   HiInst.addReg(SrcHi.getReg(), getKillRegState(SrcHi.isKill()));
 }
 
