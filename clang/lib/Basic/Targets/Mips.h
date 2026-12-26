@@ -34,6 +34,7 @@ class LLVM_LIBRARY_VISIBILITY MipsTargetInfo : public TargetInfo {
   enum MipsFloatABI { HardFloat, SoftFloat } FloatABI;
   enum DspRevEnum { NoDSP, DSP1, DSP2 } DspRev;
   bool HasMSA;
+  bool HasVFPU = false;
   bool DisableMadd4;
   bool NoOddSpreg;
   // ISA level and revision from the target features. The level is 1 to 5
@@ -252,7 +253,31 @@ public:
         "$w28", "$w29", "$w30", "$w31",
         // MSA control register names
         "$msair", "$msacsr", "$msaaccess", "$msasave", "$msamodify",
-        "$msarequest", "$msamap", "$msaunmap"
+        "$msarequest", "$msamap", "$msaunmap",
+        // VFPU register names
+        "S000", "S001", "S002", "S003", "S010", "S011", "S012", "S013", "S020",
+        "S021", "S022", "S023", "S030", "S031", "S032", "S033", "S100", "S101",
+        "S102", "S103", "S110", "S111", "S112", "S113", "S120", "S121", "S122",
+        "S123", "S130", "S131", "S132", "S133", "S200", "S201", "S202", "S203",
+        "S210", "S211", "S212", "S213", "S220", "S221", "S222", "S223", "S230",
+        "S231", "S232", "S233", "S300", "S301", "S302", "S303", "S310", "S311",
+        "S312", "S313", "S320", "S321", "S322", "S323", "S330", "S331", "S332",
+        "S333", "S400", "S401", "S402", "S403", "S410", "S411", "S412", "S413",
+        "S420", "S421", "S422", "S423", "S430", "S431", "S432", "S433", "S500",
+        "S501", "S502", "S503", "S510", "S511", "S512", "S513", "S520", "S521",
+        "S522", "S523", "S530", "S531", "S532", "S533", "S600", "S601", "S602",
+        "S603", "S610", "S611", "S612", "S613", "S620", "S621", "S622", "S623",
+        "S630", "S631", "S632", "S633", "S700", "S701", "S702", "S703", "S710",
+        "S711", "S712", "S713", "S720", "S721", "S722", "S723", "S730", "S731",
+        "S732", "S733", "C000", "C010", "C020", "C030", "C100", "C110", "C120",
+        "C130", "C200", "C210", "C220", "C230", "C300", "C310", "C320", "C330",
+        "C400", "C410", "C420", "C430", "C500", "C510", "C520", "C530", "C600",
+        "C610", "C620", "C630", "C700", "C710", "C720", "C730", "R000", "R001",
+        "R002", "R003", "R100", "R101", "R102", "R103", "R200", "R201", "R202",
+        "R203", "R300", "R301", "R302", "R303", "R400", "R401", "R402", "R403",
+        "R500", "R501", "R502", "R503", "R600", "R601", "R602", "R603", "R700",
+        "R701", "R702", "R703", "M000", "M100", "M200", "M300", "M400", "M500",
+        "M600", "M700"
     };
     return llvm::ArrayRef(GCCRegNames);
   }
@@ -268,6 +293,11 @@ public:
     case 'c': // $25 for indirect jumps
     case 'l': // lo register
     case 'x': // hilo register pair
+      Info.setAllowsRegister();
+      return true;
+    case 'C': // Registers of the VFPU
+      if (!HasVFPU)
+        return false;
       Info.setAllowsRegister();
       return true;
     case 'f': // floating-point registers.
@@ -345,6 +375,7 @@ public:
     IsSingleFloat = false;
     FloatABI = HardFloat;
     DspRev = NoDSP;
+    HasVFPU = false;
     NoOddSpreg = false;
     FPMode = getDefaultFPMode();
     bool OddSpregGiven = false;
@@ -368,6 +399,8 @@ public:
         DspRev = std::max(DspRev, DSP1);
       else if (Feature == "+dspr2")
         DspRev = std::max(DspRev, DSP2);
+      else if (Feature == "+vfpu" || Feature == "+vfpu-float")
+        HasVFPU = true;
       else if (Feature == "+msa")
         HasMSA = true;
       else if (Feature == "+nomadd4")

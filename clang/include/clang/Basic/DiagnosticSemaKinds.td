@@ -11705,6 +11705,8 @@ def err_mips_builtin_requires_dsp : Error<
   "this builtin requires 'dsp' ASE, please use -mdsp">;
 def err_mips_builtin_requires_dspr2 : Error<
   "this builtin requires 'dsp r2' ASE, please use -mdspr2">;
+def err_mips_builtin_requires_vfpu : Error<
+  "this builtin requires 'vfpu' ASE, please use -mvfpu">;
 def err_mips_builtin_requires_msa : Error<
   "this builtin requires 'msa' ASE, please use -mmsa">;
 def err_ppc_builtin_requires_abi : Error<

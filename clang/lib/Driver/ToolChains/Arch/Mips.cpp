@@ -419,6 +419,10 @@ void mips::getMIPSTargetFeatures(const Driver &D, const llvm::Triple &Triple,
                    "dsp");
   AddTargetFeature(Args, Features, options::OPT_mdspr2, options::OPT_mno_dspr2,
                    "dspr2");
+  AddTargetFeature(Args, Features, options::OPT_mvfpu, options::OPT_mno_vfpu,
+                   "vfpu");
+  AddTargetFeature(Args, Features, options::OPT_mvfpu_float,
+                   options::OPT_mno_vfpu_float, "vfpu-float");
   AddTargetFeature(Args, Features, options::OPT_mmsa, options::OPT_mno_msa,
                    "msa");
   if (Arg *A = Args.getLastArg(

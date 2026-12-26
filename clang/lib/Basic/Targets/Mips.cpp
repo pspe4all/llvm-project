@@ -291,6 +291,9 @@ void MipsTargetInfo::getTargetDefines(const LangOptions &Opts,
     break;
   }
 
+  if (HasVFPU)
+    Builder.defineMacro("__vfpu_enabled__", Twine(1));
+
   if (HasMSA) {
     Builder.defineMacro("__mips_msa", Twine(1));
     Builder.defineMacro("__mips_msa_width", Twine(128));
@@ -353,6 +356,7 @@ bool MipsTargetInfo::hasFeature(StringRef Feature) const {
       .Case("dspr2", DspRev >= DSP2)
       .Case("fp64", FPMode == FP64)
       .Case("msa", HasMSA)
+      .Case("vfpu", HasVFPU)
       .Default(false);
 }
 
@@ -410,6 +414,13 @@ bool MipsTargetInfo::validateTarget(DiagnosticsEngine &Diags) const {
     return false;
   }
   // -mmsa with -msoft-float makes nonsense
+  if (HasVFPU && (CPU != "allegrex" || ABI != "eabi" ||
+                  FloatABI == SoftFloat)) {
+    Diags.Report(diag::err_opt_not_valid_without_opt)
+        << "-mvfpu"
+        << "-march=allegrex -mabi=eabi -mhard-float";
+    return false;
+  }
   if (FloatABI == SoftFloat && HasMSA) {
     Diags.Report(diag::err_opt_not_valid_with_opt) << "-msoft-float"
                                                    << "-mmsa";
