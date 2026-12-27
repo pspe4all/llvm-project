@@ -119,13 +119,13 @@ define i64 @two_products(ptr %p, ptr %q, i32 %n) #0 {
 ; CHECK-NEXT:    # =>This Inner Loop Header: Depth=1
 ; CHECK-NEXT:    lw $1, -4($3)
 ; CHECK-NEXT:    lw $5, -4($2)
-; CHECK-NEXT:    madd $5, $1
-; CHECK-NEXT:    lw $1, 0($3)
-; CHECK-NEXT:    lw $5, 0($2)
-; CHECK-NEXT:    addiu $2, $2, 8
+; CHECK-NEXT:    lw $6, 0($3)
 ; CHECK-NEXT:    addiu $3, $3, 8
-; CHECK-NEXT:    bne $2, $4, $BB2_2
 ; CHECK-NEXT:    madd $5, $1
+; CHECK-NEXT:    lw $1, 0($2)
+; CHECK-NEXT:    addiu $2, $2, 8
+; CHECK-NEXT:    bne $2, $4, $BB2_2
+; CHECK-NEXT:    madd $1, $6
 ; CHECK-NEXT:  # %bb.3:
 ; CHECK-NEXT:    mflo $2
 ; CHECK-NEXT:    jr $ra
