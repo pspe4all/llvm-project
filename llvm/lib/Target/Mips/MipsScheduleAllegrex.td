@@ -9,6 +9,9 @@
 // The Allegrex issues one instruction at a time, in order, and waits by itself
 // for a result that is not ready. The figures of the caches are not here.
 //
+// Those of the FPU, of the products and of vmin and the like are measured on
+// a PSP, with the cycle counter of the processor.
+//
 //===----------------------------------------------------------------------===//
 
 def MipsAllegrexModel : SchedMachineModel {
@@ -31,21 +34,25 @@ def AllegrexFDiv  : ProcResource<1> { let BufferSize = 0; }
 def AllegrexWriteALU : SchedWriteRes<[AllegrexIssue]>;
 def AllegrexWriteLoad : SchedWriteRes<[AllegrexIssue]> { let Latency = 3; }
 def AllegrexWriteMul : SchedWriteRes<[AllegrexIssue, AllegrexMDU]> {
-  let Latency = 5;
+  let Latency = 3;
+}
+def AllegrexWriteMAdd : SchedWriteRes<[AllegrexIssue, AllegrexMDU]> {
+  let Latency = 4;
+  let ReleaseAtCycles = [1, 4];
 }
 def AllegrexWriteDiv : SchedWriteRes<[AllegrexIssue, AllegrexMDU]> {
   let Latency = 36;
   let ReleaseAtCycles = [1, 36];
 }
-def AllegrexWriteFPU : SchedWriteRes<[AllegrexIssue]> { let Latency = 4; }
+def AllegrexWriteFPU : SchedWriteRes<[AllegrexIssue]> { let Latency = 5; }
 def AllegrexWriteFMove : SchedWriteRes<[AllegrexIssue]> { let Latency = 3; }
 def AllegrexWriteFDiv : SchedWriteRes<[AllegrexIssue, AllegrexFDiv]> {
-  let Latency = 16;
-  let ReleaseAtCycles = [1, 13];
+  let Latency = 31;
+  let ReleaseAtCycles = [1, 30];
 }
 def AllegrexWriteFSqrt : SchedWriteRes<[AllegrexIssue, AllegrexFDiv]> {
-  let Latency = 28;
-  let ReleaseAtCycles = [1, 25];
+  let Latency = 30;
+  let ReleaseAtCycles = [1, 29];
 }
 
 def : InstRW<[AllegrexWriteALU], (instrs ADDiu, ADDu, SUBu, AND, ANDi, OR, ORi,
@@ -59,15 +66,18 @@ def : InstRW<[AllegrexWriteALU], (instrs ADDiu, ADDu, SUBu, AND, ANDi, OR, ORi,
 def : InstRW<[AllegrexWriteLoad], (instrs LW, LH, LHu, LB, LBu, LWL, LWR,
                                    LWC1)>;
 
-def : InstRW<[AllegrexWriteMul], (instrs MULT, MULTu, PseudoMULT, PseudoMULTu,
-                                  MADD_ALLEGREX, MADDU_ALLEGREX, MSUB_ALLEGREX,
-                                  MSUBU_ALLEGREX, PseudoMADD_ALLEGREX,
-                                  PseudoMADDU_ALLEGREX, PseudoMSUB_ALLEGREX,
-                                  PseudoMSUBU_ALLEGREX)>;
+def : InstRW<[AllegrexWriteMul], (instrs MULT, MULTu, PseudoMULT, PseudoMULTu)>;
+
+def : InstRW<[AllegrexWriteMAdd], (instrs MADD_ALLEGREX, MADDU_ALLEGREX,
+                                   MSUB_ALLEGREX, MSUBU_ALLEGREX,
+                                   PseudoMADD_ALLEGREX, PseudoMADDU_ALLEGREX,
+                                   PseudoMSUB_ALLEGREX,
+                                   PseudoMSUBU_ALLEGREX)>;
 
 def : InstRW<[AllegrexWriteDiv], (instrs SDIV, UDIV, PseudoSDIV, PseudoUDIV)>;
 
-def : InstRW<[AllegrexWriteFPU], (instrs FADD_S, FSUB_S, FMUL_S, CVT_S_W,
+def : InstRW<[AllegrexWriteFPU], (instrs FADD_S, FSUB_S, FMUL_S, FMOV_S,
+                                  FNEG_S, FABS_S, CVT_S_W,
                                   CVT_W_S, TRUNC_W_S, ROUND_W_S, CEIL_W_S,
                                   FLOOR_W_S, FCMP_S32)>;
 
@@ -88,14 +98,15 @@ class AllegrexVFPUWrite<int throughput, int latency>
 
 def AllegrexWriteVMove : AllegrexVFPUWrite<1, 3>;
 def : InstRW<[AllegrexWriteVMove],
-             (instregex "^(Pseudo)?V(MOV|MIN|MAX|SGN|SAT0|SAT1|CMP|"
-                        "ABS|NEG|ZERO|ONE|CST|SGE|SLT|SCMP)_[SPTQ]$",
+             (instregex "^(Pseudo)?V(MOV|SAT0|SAT1|CMP|ABS|NEG|ZERO|ONE|"
+                        "CST)_[SPTQ]$",
                         "^V[FI]IM_S$", "^PseudoVMOVM_[SPTQ]$",
                         "^PseudoVBR[TF]$")>;
 
 def AllegrexWriteVAdd : AllegrexVFPUWrite<1, 5>;
 def : InstRW<[AllegrexWriteVAdd],
-             (instregex "^(Pseudo)?V(ADD|SUB|MUL|SCL|OCP|CMOVT|CMOVF)_[SPTQ]$",
+             (instregex "^(Pseudo)?V(ADD|SUB|MUL|SCL|OCP|CMOVT|CMOVF|MIN|"
+                        "MAX|SGN|SGE|SLT|SCMP)_[SPTQ]$",
                         "^PseudoVSELC[CS]_[SPTQ]$",
                         "^VF2I[NZUD]_[SPTQ]$", "^VI2F_[SPTQ]$")>;
 
