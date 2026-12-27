@@ -21,6 +21,10 @@
   mfic   $2, $0         # CHECK: mfic $2, $zero # encoding: [0x24,0x00,0x02,0x70]
   mtic   $3             # CHECK: mtic $3, $zero # encoding: [0x26,0x00,0x03,0x70]
 
+# Those of the kernel
+  eret                  # CHECK: eret # encoding: [0x18,0x00,0x00,0x42]
+  cache  20, 0($4)      # CHECK: cache 20, 0($4) # encoding: [0x00,0x00,0x94,0xbc]
+
 # Those of MIPS32r2
   seb    $2, $4         # CHECK: seb $2, $4 # encoding: [0x20,0x14,0x04,0x7c]
   seh    $2, $4         # CHECK: seh $2, $4 # encoding: [0x20,0x16,0x04,0x7c]
@@ -45,6 +49,8 @@
 # DIS: halt
 # DIS: mfic $2, $zero
 # DIS: mtic $3, $zero
+# DIS: eret
+# DIS: cache 20, 0($4)
 # DIS: seb $2, $4
 # DIS: seh $2, $4
 # DIS: wsbh $2, $4
