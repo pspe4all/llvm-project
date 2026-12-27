@@ -13,6 +13,7 @@
 
 #include "CodeGenFunction.h"
 #include "clang/Basic/TargetBuiltins.h"
+#include "llvm/IR/InlineAsm.h"
 #include "llvm/IR/IntrinsicsMips.h"
 
 using namespace clang;
@@ -56,8 +57,85 @@ static Value *convertVFPUValue(CodeGenFunction &CGF, Value *V,
   return CGF.Builder.CreateShuffleVector(V, Mask);
 }
 
+/// The builtins that stand for one instruction of the Allegrex. Generic code
+/// where it says the same, for the optimizer to see through it.
+static Value *emitAllegrexBuiltin(CodeGenFunction &CGF, unsigned BuiltinID,
+                                  const CallExpr *E) {
+  CGBuilderTy &B = CGF.Builder;
+  auto Arg = [&](unsigned I) { return CGF.EmitScalarExpr(E->getArg(I)); };
+  auto Unary = [&](Intrinsic::ID ID, Value *V) {
+    return B.CreateUnaryIntrinsic(ID, V);
+  };
+  auto Assembly = [&](StringRef Name, llvm::Type *Type, StringRef Constraints) {
+    Value *V = Arg(0);
+    auto *FTy = llvm::FunctionType::get(Type, {V->getType()}, false);
+    CallInst *Call = B.CreateCall(
+        InlineAsm::get(FTy, (Name + "\t$0, $1").str(), Constraints, false), V);
+    Call->setDoesNotAccessMemory();
+    Call->setDoesNotThrow();
+    return Call;
+  };
+  // The result is an integer in a register of the FPU.
+  auto Round = [&](StringRef Name) {
+    return B.CreateBitCast(Assembly(Name, CGF.FloatTy, "=f,f"), CGF.Int32Ty);
+  };
+  switch (BuiltinID) {
+  default:
+    return nullptr;
+  case Mips::BI__builtin_allegrex_bitrev:
+    return Unary(Intrinsic::bitreverse, Arg(0));
+  case Mips::BI__builtin_allegrex_wsbw:
+    return Unary(Intrinsic::bswap, Arg(0));
+  case Mips::BI__builtin_allegrex_wsbh:
+    return Assembly("wsbh", CGF.Int32Ty, "=r,r");
+  case Mips::BI__builtin_allegrex_seb:
+    return B.CreateSExt(B.CreateTrunc(Arg(0), CGF.Int8Ty), CGF.Int32Ty);
+  case Mips::BI__builtin_allegrex_seh:
+    return B.CreateSExt(B.CreateTrunc(Arg(0), CGF.Int16Ty), CGF.Int32Ty);
+  case Mips::BI__builtin_allegrex_max:
+  case Mips::BI__builtin_allegrex_min: {
+    Value *L = Arg(0), *R = Arg(1);
+    return B.CreateBinaryIntrinsic(
+        BuiltinID == Mips::BI__builtin_allegrex_max ? Intrinsic::smax
+                                                    : Intrinsic::smin,
+        L, R);
+  }
+  case Mips::BI__builtin_allegrex_clz:
+    return B.CreateBinaryIntrinsic(Intrinsic::ctlz, Arg(0), B.getFalse());
+  case Mips::BI__builtin_allegrex_clo:
+    return B.CreateBinaryIntrinsic(Intrinsic::ctlz, B.CreateNot(Arg(0)),
+                                   B.getFalse());
+  case Mips::BI__builtin_allegrex_ctz:
+    return B.CreateBinaryIntrinsic(Intrinsic::cttz, Arg(0), B.getFalse());
+  case Mips::BI__builtin_allegrex_cto:
+    return B.CreateBinaryIntrinsic(Intrinsic::cttz, B.CreateNot(Arg(0)),
+                                   B.getFalse());
+  case Mips::BI__builtin_allegrex_rotl:
+  case Mips::BI__builtin_allegrex_rotr: {
+    Value *V = Arg(0), *Count = Arg(1);
+    return B.CreateIntrinsic(BuiltinID == Mips::BI__builtin_allegrex_rotl
+                                 ? Intrinsic::fshl
+                                 : Intrinsic::fshr,
+                             {CGF.Int32Ty}, {V, V, Count});
+  }
+  case Mips::BI__builtin_allegrex_ceil_w_s:
+    return Round("ceil.w.s");
+  case Mips::BI__builtin_allegrex_floor_w_s:
+    return Round("floor.w.s");
+  case Mips::BI__builtin_allegrex_round_w_s:
+    return Round("round.w.s");
+  case Mips::BI__builtin_allegrex_trunc_w_s:
+    return Round("trunc.w.s");
+  case Mips::BI__builtin_allegrex_sqrt_s:
+    return Unary(Intrinsic::sqrt, Arg(0));
+  }
+}
+
 Value *CodeGenFunction::EmitMipsBuiltinExpr(unsigned BuiltinID,
                                             const CallExpr *E) {
+  if (Value *V = emitAllegrexBuiltin(*this, BuiltinID, E))
+    return V;
+
   const auto *Found = llvm::find_if(
       VFPUBuiltins, [&](auto &B) { return B.BuiltinID == BuiltinID; });
   if (Found == std::end(VFPUBuiltins))

@@ -902,6 +902,26 @@ BUILTIN(__builtin_msa_xor_v, "V16cV16cV16c", "nc")
 
 BUILTIN(__builtin_msa_xori_b, "V16cV16cIUi", "nc")
 
+// Instructions of the Allegrex, under the names that GCC for the PSP gives them
+BUILTIN(__builtin_allegrex_bitrev, "ii", "nc")
+BUILTIN(__builtin_allegrex_wsbh, "ii", "nc")
+BUILTIN(__builtin_allegrex_wsbw, "ii", "nc")
+BUILTIN(__builtin_allegrex_seb, "ii", "nc")
+BUILTIN(__builtin_allegrex_seh, "ii", "nc")
+BUILTIN(__builtin_allegrex_max, "iii", "nc")
+BUILTIN(__builtin_allegrex_min, "iii", "nc")
+BUILTIN(__builtin_allegrex_clz, "ii", "nc")
+BUILTIN(__builtin_allegrex_clo, "ii", "nc")
+BUILTIN(__builtin_allegrex_ctz, "ii", "nc")
+BUILTIN(__builtin_allegrex_cto, "ii", "nc")
+BUILTIN(__builtin_allegrex_rotl, "iii", "nc")
+BUILTIN(__builtin_allegrex_rotr, "iii", "nc")
+BUILTIN(__builtin_allegrex_ceil_w_s, "if", "nc")
+BUILTIN(__builtin_allegrex_floor_w_s, "if", "nc")
+BUILTIN(__builtin_allegrex_round_w_s, "if", "nc")
+BUILTIN(__builtin_allegrex_trunc_w_s, "if", "nc")
+BUILTIN(__builtin_allegrex_sqrt_s, "ff", "nc")
+
 // The VFPU of the Allegrex
 #define VFPU_BUILTIN(NAME, TYPE, ATTRS)                                        \
   BUILTIN(__builtin_vfpu_##NAME, TYPE, ATTRS)

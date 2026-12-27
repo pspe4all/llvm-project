@@ -40,6 +40,19 @@ class ALLEGREX_IC_FM<bits<6> funct> : StdArch {
   let Inst{5-0}   = funct;
 }
 
+class ALLEGREX_CFC0_FM<bits<5> fmt> : StdArch {
+  bits<5> rt;
+  bits<5> rd;
+
+  bits<32> Inst;
+
+  let Inst{31-26} = 0x10;
+  let Inst{25-21} = fmt;
+  let Inst{20-16} = rt;
+  let Inst{15-11} = rd;
+  let Inst{10-0}  = 0;
+}
+
 class ALLEGREX_HALT_FM : StdArch {
   bits<32> Inst = 0x70000000;
 }
@@ -69,6 +82,18 @@ let AdditionalPredicates = [NotInMicroMips] in {
                       [(set GPR32Opnd:$rd, (bitreverse GPR32Opnd:$rt))], FrmR,
                       "bitrev">,
                SEB_FM<0x14, 0x20>, ISA_ALLEGREX;
+
+  // The control registers of the coprocessor 0: 32 words where the handler of
+  // the exceptions saves registers. They have a number and no selection, as the
+  // registers of the coprocessor 2.
+  let hasSideEffects = 1 in {
+    def CFC0 : InstSE<(outs GPR32Opnd:$rt), (ins COP2Opnd:$rd),
+                      "cfc0\t$rt, $rd", [], FrmR, "cfc0">,
+               ALLEGREX_CFC0_FM<2>, ISA_ALLEGREX;
+    def CTC0 : InstSE<(outs COP2Opnd:$rd), (ins GPR32Opnd:$rt),
+                      "ctc0\t$rt, $rd", [], FrmR, "ctc0">,
+               ALLEGREX_CFC0_FM<6>, ISA_ALLEGREX;
+  }
 
   // The interrupt controller of the processor, and its sleep.
   let hasSideEffects = 1 in {

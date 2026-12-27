@@ -22,6 +22,10 @@
   mtic   $3             # CHECK: mtic $3, $zero # encoding: [0x26,0x00,0x03,0x70]
 
 # Those of the kernel
+  cfc0   $3, $4         # CHECK: cfc0 $3, $4 # encoding: [0x00,0x20,0x43,0x40]
+  ctc0   $2, $5         # CHECK: ctc0 $2, $5 # encoding: [0x00,0x28,0xc2,0x40]
+# The VFPU needs no option to be written by hand.
+  vmidt.q M100          # CHECK: vmidt.q M100
   eret                  # CHECK: eret # encoding: [0x18,0x00,0x00,0x42]
   cache  20, 0($4)      # CHECK: cache 20, 0($4) # encoding: [0x00,0x00,0x94,0xbc]
 
@@ -49,6 +53,8 @@
 # DIS: halt
 # DIS: mfic $2, $zero
 # DIS: mtic $3, $zero
+# DIS: cfc0 $3, $4
+# DIS: ctc0 $2, $5
 # DIS: eret
 # DIS: cache 20, 0($4)
 # DIS: seb $2, $4

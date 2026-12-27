@@ -59,9 +59,10 @@ public:
         DspRev(NoDSP), HasMSA(false), DisableMadd4(false), FPMode(FPXX) {
     TheCXXABI.set(TargetCXXABI::GenericMIPS);
 
-    if (isAllegrexTriple(Triple))
+    if (isAllegrexTriple(Triple)) {
       setABI("eabi");
-    else if (Triple.isMIPS32())
+      WIntType = UnsignedInt;
+    } else if (Triple.isMIPS32())
       setABI("o32");
     else if (Triple.isABIN32())
       setABI("n32");
@@ -80,6 +81,20 @@ public:
 
   static bool isAllegrexTriple(const llvm::Triple &Triple) {
     return Triple.getArchName().starts_with("mipsallegrex");
+  }
+
+  // GCC for the PSP, whose C library is newlib, makes the types of 32 bits with
+  // long: it shows in the names of the functions of C++.
+  IntType getIntTypeByWidth(unsigned BitWidth, bool IsSigned) const override {
+    if (BitWidth == 32 && isAllegrexTriple(getTriple()))
+      return IsSigned ? SignedLong : UnsignedLong;
+    return TargetInfo::getIntTypeByWidth(BitWidth, IsSigned);
+  }
+  IntType getLeastIntTypeByWidth(unsigned BitWidth,
+                                 bool IsSigned) const override {
+    if (BitWidth == 32 && isAllegrexTriple(getTriple()))
+      return IsSigned ? SignedLong : UnsignedLong;
+    return TargetInfo::getLeastIntTypeByWidth(BitWidth, IsSigned);
   }
 
   bool isIEEE754_2008Default() const { return ISARev == 6; }

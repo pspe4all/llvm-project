@@ -23,4 +23,5 @@
 .else
   wsbw   $2, $4         # OTHER: :[[@LINE]]:{{.*}} error: instruction requires a CPU feature not currently enabled
   bitrev $2, $4         # OTHER: :[[@LINE]]:{{.*}} error: instruction requires a CPU feature not currently enabled
+  vadd.q C000, C010, C020 # OTHER: :[[@LINE]]:{{.*}} error: instruction requires a CPU feature not currently enabled
 .endif

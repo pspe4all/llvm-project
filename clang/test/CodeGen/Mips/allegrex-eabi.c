@@ -4,6 +4,9 @@
 
 // MACRO-DAG: #define __mips_eabi 1
 // MACRO-DAG: #define __psp__ 1
+// MACRO-DAG: #define __INT32_TYPE__ long int
+// MACRO-DAG: #define __UINT32_TYPE__ long unsigned int
+// MACRO-DAG: #define __WINT_TYPE__ unsigned int
 // MACRO-DAG: #define _MIPS_ARCH "allegrex"
 // MACRO-DAG: #define __mips_single_float 1
 // MACRO-DAG: #define __BIGGEST_ALIGNMENT__ 8
