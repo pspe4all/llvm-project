@@ -270,6 +270,9 @@ def HasMips32r2Int
 def HasMips4_32_Allegrex
     : Predicate<"Subtarget->hasMips4_32() || Subtarget->isAllegrex()">,
       AssemblerPredicate<(any_of FeatureMips4_32, FeatureAllegrex)>;
+def HasMips3_32_Allegrex
+    : Predicate<"Subtarget->hasMips3_32() || Subtarget->isAllegrex()">,
+      AssemblerPredicate<(any_of FeatureMips3_32, FeatureAllegrex)>;
 def HasCRC   : Predicate<"Subtarget->hasCRC()">,
                AssemblerPredicate<(all_of FeatureCRC)>;
 def HasVirt  : Predicate<"Subtarget->hasVirt()">,
@@ -379,6 +382,21 @@ class ISA_ALLEGREX {
   list<Predicate> EncodingPredicates = [HasStdEnc];
   string DecoderNamespace = "Allegrex";
 }
+// The Allegrex has the instructions of the VFPU in place of the loads and the
+// stores of the coprocessors 2 and 3.
+class ISA_MIPS1_NOT_32R6_64R6_ALLEGREX {
+  list<Predicate> InsnPredicates = [NotMips32r6, NotMips64r6, NotAllegrex];
+  list<Predicate> EncodingPredicates = [HasStdEnc];
+}
+class ISA_MIPS1_NOT_32R6_64R6_R5900_ALLEGREX {
+  list<Predicate> InsnPredicates = [NotMips32r6, NotMips64r6, NotR5900,
+                                    NotAllegrex];
+  list<Predicate> EncodingPredicates = [HasStdEnc];
+}
+class ISA_MIPS2_NOT_R5900_ALLEGREX {
+  list<Predicate> InsnPredicates = [HasMips2, NotR5900, NotAllegrex];
+  list<Predicate> EncodingPredicates = [HasStdEnc];
+}
 class ISA_MIPS2_NOT_ALLEGREX {
   list<Predicate> InsnPredicates = [HasMips2, NotAllegrex];
   list<Predicate> EncodingPredicates = [HasStdEnc];
@@ -474,6 +492,15 @@ class INSN_MIPS4_32_NOT_32R6_64R6 {
 }
 
 // movz and movn on general registers.
+class INSN_MIPS3_32_ALLEGREX {
+  list<Predicate> InsnPredicates = [HasMips3_32_Allegrex];
+  list<Predicate> EncodingPredicates = [HasStdEnc];
+}
+class INSN_MIPS3_32_ALLEGREX_NOT_32R6_64R6 {
+  list<Predicate> InsnPredicates = [HasMips3_32_Allegrex, NotMips32r6,
+                                    NotMips64r6];
+  list<Predicate> EncodingPredicates = [HasStdEnc];
+}
 class INSN_MIPS4_32_ALLEGREX_NOT_32R6_64R6 {
   list<Predicate> InsnPredicates = [HasMips4_32_Allegrex, NotMips32r6,
                                     NotMips64r6];
@@ -2204,31 +2231,31 @@ def SWR : MMRel, StoreLeftRight<"swr", MipsSWR, GPR32Opnd>, LW_FM<0x2e>,
 
 // COP2 Memory Instructions
 def LWC2 : StdMMR6Rel, LW_FT2<"lwc2", COP2Opnd, load>, LW_FM<0x32>,
-           ISA_MIPS1_NOT_32R6_64R6;
+           ISA_MIPS1_NOT_32R6_64R6_ALLEGREX;
 def SWC2 : StdMMR6Rel, SW_FT2<"swc2", COP2Opnd, store>,
-           LW_FM<0x3a>, ISA_MIPS1_NOT_32R6_64R6;
+           LW_FM<0x3a>, ISA_MIPS1_NOT_32R6_64R6_ALLEGREX;
 def LDC2 : StdMMR6Rel, LW_FT2<"ldc2", COP2Opnd, load>, LW_FM<0x36>,
-           ISA_MIPS2_NOT_32R6_64R6;
+           ISA_MIPS2_NOT_32R6_64R6_ALLEGREX;
 def SDC2 : StdMMR6Rel, SW_FT2<"sdc2", COP2Opnd, store>,
-           LW_FM<0x3e>, ISA_MIPS2_NOT_32R6_64R6;
+           LW_FM<0x3e>, ISA_MIPS2_NOT_32R6_64R6_ALLEGREX;
 
 // COP3 Memory Instructions
 let DecoderNamespace = "COP3_" in {
   def LWC3 : LW_FT3<"lwc3", COP3Opnd, load>,
              LW_FM<0x33>,
-             ISA_MIPS1_NOT_32R6_64R6_R5900,
+             ISA_MIPS1_NOT_32R6_64R6_R5900_ALLEGREX,
              NOT_ASE_CNMIPS;
   def SWC3 : SW_FT3<"swc3", COP3Opnd, store>,
              LW_FM<0x3b>,
-             ISA_MIPS1_NOT_32R6_64R6_R5900,
+             ISA_MIPS1_NOT_32R6_64R6_R5900_ALLEGREX,
              NOT_ASE_CNMIPS;
   def LDC3 : LW_FT3<"ldc3", COP3Opnd, load>,
              LW_FM<0x37>,
-             ISA_MIPS2_NOT_R5900,
+             ISA_MIPS2_NOT_R5900_ALLEGREX,
              NOT_ASE_CNMIPS;
   def SDC3 : SW_FT3<"sdc3", COP3Opnd, store>,
              LW_FM<0x3f>,
-             ISA_MIPS2_NOT_R5900,
+             ISA_MIPS2_NOT_R5900_ALLEGREX,
              NOT_ASE_CNMIPS;
 }
 
@@ -2273,7 +2300,7 @@ let AdditionalPredicates = [NotInMicroMips] in {
   def SDBBP : MMRel, SYS_FT<"sdbbp", uimm20>, SDBBP_FM,
               ISA_MIPS32_NOT_32R6_64R6;
 
-  def ERET : MMRel, ER_FT<"eret">, ER_FM<0x18, 0x0>, INSN_MIPS3_32;
+  def ERET : MMRel, ER_FT<"eret">, ER_FM<0x18, 0x0>, INSN_MIPS3_32_ALLEGREX;
   def ERETNC : MMRel, ER_FT<"eretnc">, ER_FM<0x18, 0x1>,
                ISA_MIPS32R5;
   def DERET : MMRel, ER_FT<"deret">, ER_FM<0x1f, 0x0>, ISA_MIPS32;
@@ -2605,7 +2632,7 @@ class CacheOp<string instr_asm, Operand MemOpnd> :
 
 let AdditionalPredicates = [NotInMicroMips] in {
   def CACHE : MMRel, CacheOp<"cache", mem>, CACHEOP_FM<0b101111>,
-              INSN_MIPS3_32_NOT_32R6_64R6;
+              INSN_MIPS3_32_ALLEGREX_NOT_32R6_64R6;
   def PREF :  MMRel, CacheOp<"pref", mem>, CACHEOP_FM<0b110011>,
               INSN_MIPS3_32_NOT_32R6_64R6;
 }
