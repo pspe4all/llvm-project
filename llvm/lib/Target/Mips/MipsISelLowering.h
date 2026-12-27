@@ -444,6 +444,8 @@ using TargetRegisterClass = MCRegisterClass;
     SDValue LowerCall(TargetLowering::CallLoweringInfo &CLI,
                       SmallVectorImpl<SDValue> &InVals) const override;
 
+    bool mayBeEmittedAsTailCall(const CallInst *CI) const override;
+
     bool CanLowerReturn(CallingConv::ID CallConv, MachineFunction &MF,
                         bool isVarArg,
                         const SmallVectorImpl<ISD::OutputArg> &Outs,

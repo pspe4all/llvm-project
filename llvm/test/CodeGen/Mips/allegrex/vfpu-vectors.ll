@@ -217,8 +217,9 @@ define <3 x float> @load_three(ptr %p, ptr %q) {
 define <2 x float> @load_two(ptr %p) {
 ; CHECK-LABEL: load_two:
 ; CHECK:       # %bb.0:
-; CHECK-NEXT:    jr $ra
 ; CHECK-NEXT:    lv.q C000, 0($4)
+; CHECK-NEXT:    jr $ra
+; CHECK-NEXT:    nop
   %a = load <2 x float>, ptr %p, align 16
   ret <2 x float> %a
 }
@@ -228,8 +229,9 @@ define <3 x float> @load_volatile(ptr %p) {
 ; CHECK:       # %bb.0:
 ; CHECK-NEXT:    lv.s S000, 0($4)
 ; CHECK-NEXT:    lv.s S001, 4($4)
-; CHECK-NEXT:    jr $ra
 ; CHECK-NEXT:    lv.s S002, 8($4)
+; CHECK-NEXT:    jr $ra
+; CHECK-NEXT:    nop
   %a = load volatile <3 x float>, ptr %p, align 16
   ret <3 x float> %a
 }
@@ -239,8 +241,9 @@ define <3 x float> @load_unaligned(ptr %p) {
 ; CHECK:       # %bb.0:
 ; CHECK-NEXT:    lv.s S000, 0($4)
 ; CHECK-NEXT:    lv.s S001, 4($4)
-; CHECK-NEXT:    jr $ra
 ; CHECK-NEXT:    lv.s S002, 8($4)
+; CHECK-NEXT:    jr $ra
+; CHECK-NEXT:    nop
   %a = load <3 x float>, ptr %p, align 8
   ret <3 x float> %a
 }

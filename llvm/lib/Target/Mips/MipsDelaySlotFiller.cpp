@@ -51,6 +51,7 @@
 #include <cassert>
 #include <iterator>
 #include <memory>
+#include <type_traits>
 #include <utility>
 
 using namespace llvm;
@@ -226,7 +227,8 @@ namespace {
   /// memory instruction can be moved to a delay slot.
   class MemDefsUses : public InspectMemInstr {
   public:
-    explicit MemDefsUses(const MachineFrameInfo *MFI);
+    MemDefsUses(const MachineFrameInfo *MFI,
+                const TargetRegisterInfo *AllegrexTRI);
 
   private:
     using ValueType = PointerUnion<const Value *, const PseudoSourceValue *>;
@@ -243,6 +245,9 @@ namespace {
                               SmallVectorImpl<ValueType> &Objects) const;
 
     const MachineFrameInfo *MFI;
+    /// The registers of the Allegrex, whose loads with no underlying objects
+    /// may pass other loads, except those of the VFPU; null for the others.
+    const TargetRegisterInfo *AllegrexTRI;
     SmallPtrSet<ValueType, 4> Uses, Defs;
 
     /// Flags indicating whether loads or stores with no underlying objects have
@@ -279,6 +284,15 @@ char MipsDelaySlotFillerLegacy::ID = 0;
 static bool isVFPUPrefix(const MachineInstr &MI) {
   return MI.getOpcode() == Mips::VPFXS || MI.getOpcode() == Mips::VPFXT ||
          MI.getOpcode() == Mips::VPFXD;
+}
+
+static bool usesVFPU(const MachineInstr &MI, const TargetRegisterInfo &TRI) {
+  for (const MachineOperand &MO : MI.operands())
+    if (MO.isReg() && MO.getReg())
+      for (MCPhysReg R : TRI.subregs_inclusive(MO.getReg()))
+        if (Mips::VFPR_SRegClass.contains(R) || R == Mips::VFPU_CC)
+          return true;
+  return false;
 }
 
 static bool hasUnoccupiedSlot(const MachineInstr *MI) {
@@ -580,8 +594,9 @@ bool LoadFromStackOrConst::hasHazard_(const MachineInstr &MI) {
   return true;
 }
 
-MemDefsUses::MemDefsUses(const MachineFrameInfo *MFI_)
-    : InspectMemInstr(false), MFI(MFI_) {}
+MemDefsUses::MemDefsUses(const MachineFrameInfo *MFI_,
+                         const TargetRegisterInfo *TRI)
+    : InspectMemInstr(false), MFI(MFI_), AllegrexTRI(TRI) {}
 
 bool MemDefsUses::hasHazard_(const MachineInstr &MI) {
   bool HasHazard = false;
@@ -596,7 +611,9 @@ bool MemDefsUses::hasHazard_(const MachineInstr &MI) {
 
   // No underlying objects found.
   HasHazard = MI.mayStore() && (OrigSeenLoad || OrigSeenStore);
-  HasHazard |= MI.mayLoad() && OrigSeenStore;
+  HasHazard |= OrigSeenStore && (MI.mayLoad() || AllegrexTRI);
+  if (AllegrexTRI && usesVFPU(MI, *AllegrexTRI))
+    HasHazard |= MI.mayLoad();
 
   SeenNoObjLoad |= MI.mayLoad();
   SeenNoObjStore |= MI.mayStore();
@@ -829,6 +846,12 @@ static bool searchRange(MachineBasicBlock &MBB, IterTy Begin, IterTy End,
     if (delayHasHazard(STI, *CurrI, BranchInfo, RegDU, IM))
       continue;
 
+    // An instruction of the VFPU stays on its side of the jump: some must not
+    // follow others too closely.
+    if (std::is_same_v<IterTy, Iter> &&
+        usesVFPU(*CurrI, *STI.getRegisterInfo()))
+      continue;
+
     bool InMicroMipsMode = STI.inMicroMipsMode();
     const MipsInstrInfo *TII = STI.getInstrInfo();
     unsigned Opcode = (*Slot).getOpcode();
@@ -876,7 +899,9 @@ static bool searchBackward(MachineBasicBlock &MBB, MachineInstr &Slot,
 
   auto *Fn = MBB.getParent();
   RegDefsUses RegDU(*Fn->getSubtarget().getRegisterInfo());
-  MemDefsUses MemDU(&Fn->getFrameInfo());
+  const MipsSubtarget &STI = Fn->getSubtarget<MipsSubtarget>();
+  MemDefsUses MemDU(&Fn->getFrameInfo(),
+                    STI.isAllegrex() ? STI.getRegisterInfo() : nullptr);
   ReverseIter Filler;
 
   RegDU.init(Slot);
@@ -902,7 +927,9 @@ static bool searchForward(MachineBasicBlock &MBB, Iter Slot,
   const MipsOptions &CLOpts =
       MBB.getParent()->getSubtarget<MipsSubtarget>().getCLOpts();
   // Can handle only calls.
-  if (CLOpts.disable_mips_df_forward_search || !Slot->isCall())
+  if ((CLOpts.disable_mips_df_forward_search &&
+       !MBB.getParent()->getSubtarget<MipsSubtarget>().isAllegrex()) ||
+      !Slot->isCall())
     return false;
 
   RegDefsUses RegDU(*MBB.getParent()->getSubtarget().getRegisterInfo());
@@ -1013,7 +1040,8 @@ searchSuccBBs(MachineBasicBlock &MBB, Iter Slot,
               function_ref<MachineBranchProbabilityInfo &()> GetMBPI) {
   const MipsOptions &CLOpts =
       MBB.getParent()->getSubtarget<MipsSubtarget>().getCLOpts();
-  if (CLOpts.disable_mips_df_succbb_search)
+  if (CLOpts.disable_mips_df_succbb_search &&
+      !MBB.getParent()->getSubtarget<MipsSubtarget>().isAllegrex())
     return false;
 
   MachineBasicBlock *SuccBB = selectSuccBB(MBB, GetMBPI);
@@ -1043,7 +1071,7 @@ searchSuccBBs(MachineBasicBlock &MBB, Iter Slot,
     IM.reset(new LoadFromStackOrConst());
   } else {
     const MachineFrameInfo &MFI = Fn->getFrameInfo();
-    IM.reset(new MemDefsUses(&MFI));
+    IM.reset(new MemDefsUses(&MFI, nullptr));
   }
 
   if (!searchRange(MBB, SuccBB->begin(), SuccBB->end(), BranchInfo, RegDU, *IM,

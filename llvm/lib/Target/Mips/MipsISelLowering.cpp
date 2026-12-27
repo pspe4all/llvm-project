@@ -4029,6 +4029,10 @@ void MipsTargetLowering::finalizeLowering(MachineFunction &MF) const {
   TargetLoweringBase::finalizeLowering(MF);
 }
 
+bool MipsTargetLowering::mayBeEmittedAsTailCall(const CallInst *CI) const {
+  return Subtarget.isAllegrex() && CI->isTailCall();
+}
+
 /// LowerCall - functions arguments are copied from virtual regs to
 /// (physical regs)/(stack frame), CALLSEQ_START and CALLSEQ_END are emitted.
 SDValue
@@ -4128,13 +4132,25 @@ MipsTargetLowering::LowerCall(TargetLowering::CallLoweringInfo &CLI,
 
   // -mips-tail-calls only controls whether other calls are turned into tail
   // calls. A musttail call is always a tail call.
-  if (IsTailCall && !IsMustTail && !Subtarget.getCLOpts().tail_calls)
+  if (IsTailCall && !IsMustTail && !Subtarget.getCLOpts().tail_calls &&
+      !Subtarget.isAllegrex())
     IsTailCall = false;
+
+  bool AllegrexCanTailCall = true;
+  if (Subtarget.isAllegrex() && !IsPIC) {
+    // The arguments on the stack would overwrite our own, which are taken for
+    // constant memory: they may be read again after that. A function that
+    // returns a structure must give its address back, and one that returns
+    // twice needs a frame that is still there.
+    AllegrexCanTailCall = StackSize == 0 &&
+                          !MF.getFunction().hasStructRetAttr() &&
+                          !(CLI.CB && CLI.CB->hasFnAttr(Attribute::ReturnsTwice));
+  }
 
   if (IsTailCall) {
     bool Eligible = isEligibleForTailCallOptimization(
         CCInfo, StackSize, *MF.getInfo<MipsFunctionInfo>());
-    if (!Eligible || !CalleeIsLocal) {
+    if (!Eligible || !CalleeIsLocal || !AllegrexCanTailCall) {
       IsTailCall = false;
       if (IsMustTail)
         report_fatal_error("failed to perform tail call elimination on a call "
