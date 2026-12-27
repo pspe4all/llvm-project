@@ -91,6 +91,12 @@ static cl::opt<bool> UseMipsTailCalls("mips-tail-calls", cl::Hidden,
                                       cl::desc("MIPS: permit tail calls."),
                                       cl::init(false));
 
+// The Allegrex has them without asking.
+static bool useTailCalls(const MipsSubtarget &STI) {
+  return UseMipsTailCalls.getNumOccurrences() ? UseMipsTailCalls
+                                              : STI.isAllegrex();
+}
+
 static const MCPhysReg Mips64DPRegs[8] = {
   Mips::D12_64, Mips::D13_64, Mips::D14_64, Mips::D15_64,
   Mips::D16_64, Mips::D17_64, Mips::D18_64, Mips::D19_64
@@ -3568,6 +3574,10 @@ void MipsTargetLowering::AdjustInstrPostInstrSelection(MachineInstr &MI,
   }
 }
 
+bool MipsTargetLowering::mayBeEmittedAsTailCall(const CallInst *CI) const {
+  return Subtarget.isAllegrex() && useTailCalls(Subtarget) && CI->isTailCall();
+}
+
 /// LowerCall - functions arguments are copied from virtual regs to
 /// (physical regs)/(stack frame), CALLSEQ_START and CALLSEQ_END are emitted.
 SDValue
@@ -3661,8 +3671,20 @@ MipsTargetLowering::LowerCall(TargetLowering::CallLoweringInfo &CLI,
       CalleeIsLocal = GV->isDSOLocal();
   }
 
+  bool AllegrexCanTailCall = true;
+  if (Subtarget.isAllegrex() && !IsPIC) {
+    CalleeIsLocal = true; // there is no $gp to restore
+    // The arguments on the stack would overwrite our own, which are taken for
+    // constant memory: they may be read again after that. A function that
+    // returns a structure must give its address back, and one that returns
+    // twice needs a frame that is still there.
+    AllegrexCanTailCall = StackSize == 0 &&
+                          !MF.getFunction().hasStructRetAttr() &&
+                          !(CLI.CB && CLI.CB->hasFnAttr(Attribute::ReturnsTwice));
+  }
+
   if (IsTailCall) {
-    if (!UseMipsTailCalls) {
+    if (!useTailCalls(Subtarget)) {
       IsTailCall = false;
       if (IsMustTail)
         report_fatal_error("failed to perform tail call elimination on a call "
@@ -3670,7 +3692,7 @@ MipsTargetLowering::LowerCall(TargetLowering::CallLoweringInfo &CLI,
     } else {
       bool Eligible = isEligibleForTailCallOptimization(
           CCInfo, StackSize, *MF.getInfo<MipsFunctionInfo>());
-      if (!Eligible || !CalleeIsLocal) {
+      if (!Eligible || !CalleeIsLocal || !AllegrexCanTailCall) {
         IsTailCall = false;
         if (IsMustTail)
           report_fatal_error(
