@@ -248,7 +248,7 @@ void MipsSubtarget::mirFileLoaded(MachineFunction &MF) const {
 }
 
 CodeGenOptLevel MipsSubtarget::getOptLevelToEnablePostRAScheduler() const {
-  return CodeGenOptLevel::Aggressive;
+  return isAllegrex() ? CodeGenOptLevel::Default : CodeGenOptLevel::Aggressive;
 }
 
 MipsSubtarget &

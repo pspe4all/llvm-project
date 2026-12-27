@@ -30,15 +30,15 @@ define <16 x float> @exchange(<16 x float> %m) {
 define void @transpose(ptr %p, ptr %q) {
 ; CHECK-LABEL: transpose:
 ; CHECK:       # %bb.0:
-; CHECK-NEXT:    lv.q C030, 48($4)
-; CHECK-NEXT:    lv.q C020, 32($4)
-; CHECK-NEXT:    lv.q C010, 16($4)
 ; CHECK-NEXT:    lv.q C000, 0($4)
-; CHECK-NEXT:    sv.q R003, 48($5)
-; CHECK-NEXT:    sv.q R002, 32($5)
-; CHECK-NEXT:    sv.q R001, 16($5)
-; CHECK-NEXT:    jr $ra
+; CHECK-NEXT:    lv.q C010, 16($4)
+; CHECK-NEXT:    lv.q C020, 32($4)
+; CHECK-NEXT:    lv.q C030, 48($4)
 ; CHECK-NEXT:    sv.q R000, 0($5)
+; CHECK-NEXT:    sv.q R001, 16($5)
+; CHECK-NEXT:    sv.q R002, 32($5)
+; CHECK-NEXT:    jr $ra
+; CHECK-NEXT:    sv.q R003, 48($5)
   %p0 = getelementptr <4 x float>, ptr %p, i32 0
   %c0 = load <4 x float>, ptr %p0
   %p1 = getelementptr <4 x float>, ptr %p, i32 1

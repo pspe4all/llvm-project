@@ -31,10 +31,10 @@ define i32 @indirect(ptr %p, i32 %a) {
 ; CHECK-NEXT:    move $16, $4
 ; CHECK-NEXT:    jal other
 ; CHECK-NEXT:    move $4, $5
-; CHECK-NEXT:    move $4, $2
 ; CHECK-NEXT:    move $25, $16
 ; CHECK-NEXT:    lw $16, 8($sp) # 4-byte Folded Reload
 ; CHECK-NEXT:    lw $ra, 12($sp) # 4-byte Folded Reload
+; CHECK-NEXT:    move $4, $2
 ; CHECK-NEXT:    jr $25
 ; CHECK-NEXT:    addiu $sp, $sp, 16
   %x = call i32 @other(i32 %a)
@@ -49,8 +49,8 @@ define i32 @stack(i32 %a, i32 %b, i32 %c, i32 %d, i32 %e, i32 %f, i32 %g, i32 %h
 ; CHECK-NEXT:    .cfi_def_cfa_offset 32
 ; CHECK-NEXT:    sw $ra, 28($sp) # 4-byte Folded Spill
 ; CHECK-NEXT:    .cfi_offset 31, -4
-; CHECK-NEXT:    lw $1, 36($sp)
 ; CHECK-NEXT:    lw $2, 32($sp)
+; CHECK-NEXT:    lw $1, 36($sp)
 ; CHECK-NEXT:    sw $2, 4($sp)
 ; CHECK-NEXT:    jal ten
 ; CHECK-NEXT:    sw $1, 0($sp)
@@ -160,11 +160,11 @@ define i32 @load(ptr %p, ptr %q) {
 ; CHECK-NEXT:    .cfi_def_cfa_offset 16
 ; CHECK-NEXT:    sw $ra, 12($sp) # 4-byte Folded Spill
 ; CHECK-NEXT:    .cfi_offset 31, -4
-; CHECK-NEXT:    lw $5, 0($5)
-; CHECK-NEXT:    jal two
 ; CHECK-NEXT:    lw $4, 0($4)
-; CHECK-NEXT:    addiu $2, $2, 1
+; CHECK-NEXT:    jal two
+; CHECK-NEXT:    lw $5, 0($5)
 ; CHECK-NEXT:    lw $ra, 12($sp) # 4-byte Folded Reload
+; CHECK-NEXT:    addiu $2, $2, 1
 ; CHECK-NEXT:    jr $ra
 ; CHECK-NEXT:    addiu $sp, $sp, 16
   %a = load i32, ptr %p

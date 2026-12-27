@@ -187,11 +187,11 @@ define <3 x float> @divide_splat(<3 x float> %a, float %s) {
 ; CHECK-LABEL: divide_splat:
 ; CHECK:       # %bb.0:
 ; CHECK-NEXT:    mfc1 $1, $f12
-; CHECK-NEXT:    mtv $1, S003
-; CHECK-NEXT:    vdiv.s S002, S002, S003
-; CHECK-NEXT:    vdiv.s S001, S001, S003
+; CHECK-NEXT:    mtv $1, S010
+; CHECK-NEXT:    vdiv.s S002, S002, S010
+; CHECK-NEXT:    vdiv.s S001, S001, S010
 ; CHECK-NEXT:    jr $ra
-; CHECK-NEXT:    vdiv.s S000, S000, S003
+; CHECK-NEXT:    vdiv.s S000, S000, S010
   %i = insertelement <3 x float> poison, float %s, i32 0
   %v = shufflevector <3 x float> %i, <3 x float> poison, <3 x i32> zeroinitializer
   %r = fdiv <3 x float> %a, %v
@@ -202,10 +202,10 @@ define <3 x float> @divide_splat(<3 x float> %a, float %s) {
 define <3 x float> @load_three(ptr %p, ptr %q) {
 ; CHECK-LABEL: load_three:
 ; CHECK:       # %bb.0:
-; CHECK-NEXT:    lv.q C000, 0($5)
-; CHECK-NEXT:    lv.q C010, 0($4)
+; CHECK-NEXT:    lv.q C000, 0($4)
+; CHECK-NEXT:    lv.q C010, 0($5)
 ; CHECK-NEXT:    jr $ra
-; CHECK-NEXT:    vadd.t C000, C010, C000
+; CHECK-NEXT:    vadd.t C000, C000, C010
   %a = load <4 x float>, ptr %p, align 16
   %b = load <4 x float>, ptr %q, align 16
   %c = shufflevector <4 x float> %a, <4 x float> poison, <3 x i32> <i32 0, i32 1, i32 2>

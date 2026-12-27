@@ -28,6 +28,8 @@
 #include "llvm/CodeGen/GlobalISel/Legalizer.h"
 #include "llvm/CodeGen/GlobalISel/RegBankSelect.h"
 #include "llvm/CodeGen/MachineFunction.h"
+#include "llvm/CodeGen/MachineScheduler.h"
+#include "llvm/CodeGen/ScheduleDAGMutation.h"
 #include "llvm/CodeGen/Passes.h"
 #include "llvm/CodeGen/TargetPassConfig.h"
 #include "llvm/IR/Attributes.h"
@@ -283,6 +285,47 @@ void MipsPassConfig::addPreRegAlloc() {
   addPass(createMipsOptimizePICCallLegacyPass());
   if (getOptLevel() != CodeGenOptLevel::None)
     addPass(createMipsVFPUFoldPrefixesPass());
+}
+
+namespace {
+/// There is one hi and lo on the Allegrex: a sum of products ends before the
+/// next one begins, or it would be saved in between.
+class MipsAccumulatorOrder : public ScheduleDAGMutation {
+public:
+  void apply(ScheduleDAGInstrs *DAG) override;
+};
+} // namespace
+
+void MipsAccumulatorOrder::apply(ScheduleDAGInstrs *DAG) {
+  auto IsAccumulator = [&](const MachineOperand &MO) {
+    return MO.isReg() && MO.getReg().isVirtual() &&
+           Mips::ACC64RegClass.hasSubClassEq(DAG->MRI.getRegClass(MO.getReg()));
+  };
+  SmallVector<SUnit *, 8> Last, Current;
+  for (SUnit &SU : DAG->SUnits) {
+    const MachineInstr &MI = *SU.getInstr();
+    bool Defines = any_of(MI.defs(), IsAccumulator);
+    bool Uses = any_of(MI.uses(), IsAccumulator);
+    if (!Defines && !Uses)
+      continue;
+    if (Defines && !Uses) {
+      Last = std::move(Current);
+      Current.clear();
+      for (SUnit *Before : Last)
+        if (DAG->canAddEdge(&SU, Before))
+          DAG->addEdge(&SU, SDep(Before, SDep::Artificial));
+    }
+    Current.push_back(&SU);
+  }
+}
+
+ScheduleDAGInstrs *
+MipsTargetMachine::createMachineScheduler(MachineSchedContext *C) const {
+  if (!C->MF->getSubtarget<MipsSubtarget>().isAllegrex())
+    return nullptr;
+  ScheduleDAGMILive *DAG = createSchedLive(C);
+  DAG->addMutation(std::make_unique<MipsAccumulatorOrder>());
+  return DAG;
 }
 
 TargetTransformInfo

@@ -9,17 +9,17 @@
 define void @inverse(ptr %r, ptr %a) {
 ; CHECK-LABEL: inverse:
 ; CHECK:       # %bb.0:
-; CHECK-NEXT:    lv.q C020, 32($5)
-; CHECK-NEXT:    lv.q C010, 16($5)
-; CHECK-NEXT:    lv.q C000, 0($5)
 ; CHECK-NEXT:    lv.q C100, 48($5)
+; CHECK-NEXT:    lv.q C000, 0($5)
+; CHECK-NEXT:    lv.q C010, 16($5)
+; CHECK-NEXT:    lv.q C020, 32($5)
+; CHECK-NEXT:    vtfm3.t C110, M000, C100
 ; CHECK-NEXT:    vpfxs [0,0,0,w]
 ; CHECK-NEXT:    vmov.q C030, C100
-; CHECK-NEXT:    vtfm3.t C110, M000, C100
-; CHECK-NEXT:    vneg.t C100, C110
-; CHECK-NEXT:    sv.q R002, 32($4)
-; CHECK-NEXT:    sv.q R001, 16($4)
 ; CHECK-NEXT:    sv.q R000, 0($4)
+; CHECK-NEXT:    sv.q R001, 16($4)
+; CHECK-NEXT:    sv.q R002, 32($4)
+; CHECK-NEXT:    vneg.t C100, C110
 ; CHECK-NEXT:    jr $ra
 ; CHECK-NEXT:    sv.q C100, 48($4)
   %m = load <16 x float>, ptr %a, align 16
@@ -43,18 +43,18 @@ define void @inverse(ptr %r, ptr %a) {
 define void @replace(ptr %r, ptr %a, ptr %v) {
 ; CHECK-LABEL: replace:
 ; CHECK:       # %bb.0:
-; CHECK-NEXT:    lv.q C000, 0($6)
-; CHECK-NEXT:    lv.q C010, 48($5)
-; CHECK-NEXT:    lv.q C020, 0($5)
-; CHECK-NEXT:    lv.q C030, 16($5)
-; CHECK-NEXT:    lv.q C100, 32($5)
-; CHECK-NEXT:    sv.q C100, 32($4)
-; CHECK-NEXT:    sv.q C030, 16($4)
-; CHECK-NEXT:    sv.q C020, 0($4)
-; CHECK-NEXT:    vadd.q C000, C010, C000
+; CHECK-NEXT:    lv.q C000, 0($5)
+; CHECK-NEXT:    lv.q C030, 48($5)
+; CHECK-NEXT:    lv.q C100, 0($6)
+; CHECK-NEXT:    lv.q C010, 16($5)
+; CHECK-NEXT:    lv.q C020, 32($5)
+; CHECK-NEXT:    sv.q C000, 0($4)
+; CHECK-NEXT:    vadd.q C000, C030, C100
+; CHECK-NEXT:    sv.q C010, 16($4)
+; CHECK-NEXT:    sv.q C020, 32($4)
 ; CHECK-NEXT:    sv.q C000, 48($4)
 ; CHECK-NEXT:    jr $ra
-; CHECK-NEXT:    sv.q C010, 0($6)
+; CHECK-NEXT:    sv.q C030, 0($6)
   %m = load <16 x float>, ptr %a, align 16
   %x = load <4 x float>, ptr %v, align 16
   %old = shufflevector <16 x float> %m, <16 x float> poison, <4 x i32> <i32 12, i32 13, i32 14, i32 15>
@@ -103,15 +103,15 @@ define void @volatile(ptr %r, ptr %a, <4 x float> %v) {
 define void @swap(ptr %r, ptr %a) {
 ; CHECK-LABEL: swap:
 ; CHECK:       # %bb.0:
-; CHECK-NEXT:    lv.q C000, 32($5)
-; CHECK-NEXT:    lv.q C010, 16($5)
-; CHECK-NEXT:    lv.q C020, 0($5)
+; CHECK-NEXT:    lv.q C000, 0($5)
+; CHECK-NEXT:    lv.q C010, 32($5)
+; CHECK-NEXT:    lv.q C020, 16($5)
 ; CHECK-NEXT:    lv.q C030, 48($5)
-; CHECK-NEXT:    sv.q C030, 48($4)
-; CHECK-NEXT:    sv.q C020, 32($4)
-; CHECK-NEXT:    sv.q C010, 16($4)
+; CHECK-NEXT:    sv.q C010, 0($4)
+; CHECK-NEXT:    sv.q C020, 16($4)
+; CHECK-NEXT:    sv.q C000, 32($4)
 ; CHECK-NEXT:    jr $ra
-; CHECK-NEXT:    sv.q C000, 0($4)
+; CHECK-NEXT:    sv.q C030, 48($4)
   %m = load <16 x float>, ptr %a, align 16
   %low = shufflevector <16 x float> %m, <16 x float> poison, <8 x i32> <i32 8, i32 9, i32 10, i32 11, i32 4, i32 5, i32 6, i32 7>
   %high = shufflevector <16 x float> %m, <16 x float> poison, <8 x i32> <i32 0, i32 1, i32 2, i32 3, i32 12, i32 13, i32 14, i32 15>
