@@ -1847,6 +1847,8 @@ MipsTargetLowering::EmitInstrWithCustomInserter(MachineInstr &MI,
   case Mips::PseudoSELECT_VM3:
   case Mips::PseudoSELECT_VM4:
     return emitPseudoSELECT(MI, BB, false, Mips::BNE);
+  case Mips::PseudoSELECT_VCC:
+    return emitPseudoSELECT(MI, BB, false, Mips::PseudoVBRT);
   case Mips::PseudoSELECTFP_F_I:
   case Mips::PseudoSELECTFP_F_I64:
   case Mips::PseudoSELECTFP_F_S:
@@ -5651,6 +5653,13 @@ MachineBasicBlock *MipsTargetLowering::emitPseudoSELECT(MachineInstr &MI,
     BuildMI(BB, DL, TII->get(Opc))
         .addReg(MI.getOperand(1).getReg())
         .addMBB(sinkMBB);
+  } else if (Opc == Mips::PseudoVBRT) {
+    // A comparison and a branch of the VFPU
+    BuildMI(BB, DL, TII->get(Opc))
+        .add(MI.getOperand(1))
+        .add(MI.getOperand(2))
+        .add(MI.getOperand(3))
+        .addMBB(sinkMBB);
   } else {
     // bne rs, $0, sinkMBB
     BuildMI(BB, DL, TII->get(Opc))
@@ -5672,10 +5681,11 @@ MachineBasicBlock *MipsTargetLowering::emitPseudoSELECT(MachineInstr &MI,
   //  ...
   BB = sinkMBB;
 
+  unsigned Values = Opc == Mips::PseudoVBRT ? 4 : 2;
   BuildMI(*BB, BB->begin(), DL, TII->get(Mips::PHI), MI.getOperand(0).getReg())
-      .addReg(MI.getOperand(2).getReg())
+      .addReg(MI.getOperand(Values).getReg())
       .addMBB(thisMBB)
-      .addReg(MI.getOperand(3).getReg())
+      .addReg(MI.getOperand(Values + 1).getReg())
       .addMBB(copy0MBB);
 
   MI.eraseFromParent(); // The pseudo instruction is gone now.

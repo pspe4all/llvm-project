@@ -628,6 +628,9 @@ SDValue MipsSETargetLowering::LowerOperation(SDValue Op,
       (Op.getValueType().isVector() ||
        (Op.getNumOperands() && Op.getOperand(0).getValueType().isVector())))
     return lowerVFPUOperation(Op, DAG);
+  if (Subtarget.hasVFPU())
+    if (SDValue V = lowerVFPUCompare(Op, DAG))
+      return V;
 
   switch(Op.getOpcode()) {
   case ISD::LOAD:  return lowerLOAD(Op, DAG);

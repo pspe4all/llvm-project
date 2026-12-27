@@ -637,6 +637,8 @@ bool MipsSEInstrInfo::isBranchWithImm(unsigned Opc) const {
   case Mips::BBIT1:
   case Mips::BBIT032:
   case Mips::BBIT132:
+  case Mips::BVF:
+  case Mips::BVT:
     return true;
   }
 }
@@ -665,6 +667,10 @@ unsigned MipsSEInstrInfo::getOppositeBranchOpc(unsigned Opc) const {
   case Mips::BLTZ64: return Mips::BGEZ64;
   case Mips::BLEZ64: return Mips::BGTZ64;
   case Mips::BC1T:   return Mips::BC1F;
+  case Mips::BVF:   return Mips::BVT;
+  case Mips::BVT:   return Mips::BVF;
+  case Mips::PseudoVBRF:   return Mips::PseudoVBRT;
+  case Mips::PseudoVBRT:   return Mips::PseudoVBRF;
   case Mips::BC1F:   return Mips::BC1T;
   case Mips::BC1T_MM:   return Mips::BC1F_MM;
   case Mips::BC1F_MM:   return Mips::BC1T_MM;
@@ -806,7 +812,9 @@ unsigned MipsSEInstrInfo::getAnalyzableBrOpc(unsigned Opc) const {
           Opc == Mips::BLTZ || Opc == Mips::BLEZ || Opc == Mips::BEQ64 ||
           Opc == Mips::BNE64 || Opc == Mips::BGTZ64 || Opc == Mips::BGEZ64 ||
           Opc == Mips::BLTZ64 || Opc == Mips::BLEZ64 || Opc == Mips::BC1T ||
-          Opc == Mips::BC1F || Opc == Mips::B || Opc == Mips::J ||
+          Opc == Mips::BC1F || Opc == Mips::BVF || Opc == Mips::BVT ||
+          Opc == Mips::PseudoVBRF || Opc == Mips::PseudoVBRT ||
+          Opc == Mips::B || Opc == Mips::J ||
           Opc == Mips::J_MM || Opc == Mips::B_MM || Opc == Mips::BEQZC_MM ||
           Opc == Mips::BNEZC_MM || Opc == Mips::BEQC || Opc == Mips::BNEC ||
           Opc == Mips::BLTC || Opc == Mips::BGEC || Opc == Mips::BLTUC ||

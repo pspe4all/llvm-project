@@ -181,6 +181,7 @@ public:
 
 FunctionPass *createMipsMulMulBugFixLegacyPass();
 FunctionPass *createMipsLoopAccumulatorPass();
+FunctionPass *createMipsVFPUFloatsPass();
 FunctionPass *createMipsVFPUMatricesPass();
 FunctionPass *createMipsVFPUFoldPrefixesPass();
 FunctionPass *createMipsVFPUExpandPass();
@@ -198,6 +199,7 @@ void initializeMipsMulMulBugFixLegacyPass(PassRegistry &);
 void initializeMipsPostLegalizerCombinerLegacyPass(PassRegistry &);
 void initializeMipsPreLegalizerCombinerLegacyPass(PassRegistry &);
 void initializeMipsLoopAccumulatorPass(PassRegistry &);
+void initializeMipsVFPUFloatsPass(PassRegistry &);
 void initializeMipsVFPUMatricesPass(PassRegistry &);
 void initializeMipsVFPUFoldPrefixesPass(PassRegistry &);
 void initializeMipsVFPUExpandPass(PassRegistry &);

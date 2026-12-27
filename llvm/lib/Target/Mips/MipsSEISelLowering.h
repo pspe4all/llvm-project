@@ -82,6 +82,7 @@ using TargetRegisterClass = MCRegisterClass;
     SDValue lowerVFPUBuildVector(SDValue Op, SelectionDAG &DAG) const;
     SDValue lowerVFPUShuffle(SDValue Op, SelectionDAG &DAG) const;
     SDValue lowerVFPUSelect(SDValue Op, SelectionDAG &DAG) const;
+    SDValue lowerVFPUCompare(SDValue Op, SelectionDAG &DAG) const;
     SDValue performVFPUCombine(SDNode *N, DAGCombinerInfo &DCI) const;
 
     SDValue lowerLOAD(SDValue Op, SelectionDAG &DAG) const;
