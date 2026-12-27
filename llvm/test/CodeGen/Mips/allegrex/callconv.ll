@@ -12,25 +12,25 @@ define void @caller() {
 ; CHECK-NEXT:    .cfi_def_cfa_offset 48
 ; CHECK-NEXT:    sw $ra, 44($sp) # 4-byte Folded Spill
 ; CHECK-NEXT:    .cfi_offset 31, -4
-; CHECK-NEXT:    lui $1, 16412
-; CHECK-NEXT:    addiu $2, $zero, 8
-; CHECK-NEXT:    addiu $3, $zero, 9
-; CHECK-NEXT:    sw $3, 16($sp)
-; CHECK-NEXT:    sw $2, 8($sp)
-; CHECK-NEXT:    sw $1, 4($sp)
-; CHECK-NEXT:    sw $zero, 20($sp)
-; CHECK-NEXT:    sw $zero, 0($sp)
-; CHECK-NEXT:    lui $1, %hi($CPI0_0)
-; CHECK-NEXT:    lui $2, %hi($CPI0_1)
-; CHECK-NEXT:    lwc1 $f12, %lo($CPI0_1)($2)
-; CHECK-NEXT:    lwc1 $f13, %lo($CPI0_0)($1)
+; CHECK-NEXT:    addiu $1, $zero, 9
 ; CHECK-NEXT:    addiu $4, $zero, 1
 ; CHECK-NEXT:    addiu $6, $zero, 3
 ; CHECK-NEXT:    addiu $7, $zero, 0
 ; CHECK-NEXT:    addiu $8, $zero, 4
 ; CHECK-NEXT:    addiu $10, $zero, 6
-; CHECK-NEXT:    jal many
 ; CHECK-NEXT:    addiu $11, $zero, 0
+; CHECK-NEXT:    sw $1, 16($sp)
+; CHECK-NEXT:    addiu $1, $zero, 8
+; CHECK-NEXT:    sw $1, 8($sp)
+; CHECK-NEXT:    lui $1, 16412
+; CHECK-NEXT:    sw $1, 4($sp)
+; CHECK-NEXT:    lui $1, %hi($CPI0_0)
+; CHECK-NEXT:    sw $zero, 20($sp)
+; CHECK-NEXT:    sw $zero, 0($sp)
+; CHECK-NEXT:    lwc1 $f12, %lo($CPI0_0)($1)
+; CHECK-NEXT:    lui $1, %hi($CPI0_1)
+; CHECK-NEXT:    jal many
+; CHECK-NEXT:    lwc1 $f13, %lo($CPI0_1)($1)
 ; CHECK-NEXT:    lw $ra, 44($sp) # 4-byte Folded Reload
 ; CHECK-NEXT:    jr $ra
 ; CHECK-NEXT:    addiu $sp, $sp, 48
@@ -40,10 +40,10 @@ define void @caller() {
 define i32 @seventh(i32, i32, i32, i32, i32, i32, i32 %a, i32 %b, i32 %c) {
 ; CHECK-LABEL: seventh:
 ; CHECK:       # %bb.0:
-; CHECK-NEXT:    subu $1, $10, $11
-; CHECK-NEXT:    lw $2, 0($sp)
+; CHECK-NEXT:    lw $1, 0($sp)
+; CHECK-NEXT:    subu $2, $10, $11
 ; CHECK-NEXT:    jr $ra
-; CHECK-NEXT:    subu $2, $1, $2
+; CHECK-NEXT:    subu $2, $2, $1
   %t = sub i32 %a, %b
   %r = sub i32 %t, %c
   ret i32 %r
@@ -62,11 +62,11 @@ define i64 @no_split(i32, i32, i32, i32, i32, i32, i32 %a, i64 %b, i32 %c) {
 ; CHECK:       # %bb.0:
 ; CHECK-NEXT:    lw $1, 8($sp)
 ; CHECK-NEXT:    lw $3, 0($sp)
+; CHECK-NEXT:    lw $4, 4($sp)
 ; CHECK-NEXT:    addu $2, $3, $1
 ; CHECK-NEXT:    sltu $1, $2, $3
-; CHECK-NEXT:    lw $3, 4($sp)
 ; CHECK-NEXT:    jr $ra
-; CHECK-NEXT:    addu $3, $3, $1
+; CHECK-NEXT:    addu $3, $4, $1
   %x = zext i32 %c to i64
   %r = add i64 %b, %x
   ret i64 %r
@@ -103,6 +103,7 @@ define i32 @start(i32 %a, ...) {
 ; CHECK:       # %bb.0:
 ; CHECK-NEXT:    addiu $sp, $sp, -32
 ; CHECK-NEXT:    .cfi_def_cfa_offset 32
+; CHECK-NEXT:    addiu $1, $sp, 4
 ; CHECK-NEXT:    sw $11, 28($sp)
 ; CHECK-NEXT:    sw $10, 24($sp)
 ; CHECK-NEXT:    sw $9, 20($sp)
@@ -110,10 +111,9 @@ define i32 @start(i32 %a, ...) {
 ; CHECK-NEXT:    sw $7, 12($sp)
 ; CHECK-NEXT:    sw $6, 8($sp)
 ; CHECK-NEXT:    sw $5, 4($sp)
-; CHECK-NEXT:    addiu $1, $sp, 4
+; CHECK-NEXT:    move $2, $5
 ; CHECK-NEXT:    addiu $1, $1, 4
 ; CHECK-NEXT:    sw $1, 0($sp)
-; CHECK-NEXT:    move $2, $5
 ; CHECK-NEXT:    jr $ra
 ; CHECK-NEXT:    addiu $sp, $sp, 32
   %l = alloca ptr

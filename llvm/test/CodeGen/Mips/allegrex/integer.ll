@@ -24,8 +24,8 @@ define i32 @cttz(i32 %a) {
 ; CHECK-NEXT:    addiu $1, $4, -1
 ; CHECK-NEXT:    not $2, $4
 ; CHECK-NEXT:    and $1, $2, $1
-; CHECK-NEXT:    clz $1, $1
 ; CHECK-NEXT:    addiu $2, $zero, 32
+; CHECK-NEXT:    clz $1, $1
 ; CHECK-NEXT:    jr $ra
 ; CHECK-NEXT:    subu $2, $2, $1
   %r = call i32 @llvm.cttz.i32(i32 %a, i1 false)
@@ -366,8 +366,8 @@ define i32 @insert_over_unknown_bits(i32 %a, i32 %b) {
 define i32 @insert_over_some_bits(i32 %a, i32 %b) {
 ; CHECK-LABEL: insert_over_some_bits:
 ; CHECK:       # %bb.0:
-; CHECK-NEXT:    ins $4, $zero, 5, 7
 ; CHECK-NEXT:    sll $1, $5, 4
+; CHECK-NEXT:    ins $4, $zero, 5, 7
 ; CHECK-NEXT:    andi $1, $1, 4080
 ; CHECK-NEXT:    jr $ra
 ; CHECK-NEXT:    or $2, $1, $4

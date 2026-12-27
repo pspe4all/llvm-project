@@ -109,8 +109,8 @@ define <4 x float> @assembly(<4 x float> %a, float %s) {
 ; CHECK:       # %bb.0:
 ; CHECK-NEXT:    addiu $sp, $sp, -16
 ; CHECK-NEXT:    .cfi_def_cfa_offset 16
-; CHECK-NEXT:    sv.q C730, 0($sp) # 16-byte Folded Spill
 ; CHECK-NEXT:    mfc1 $1, $f12
+; CHECK-NEXT:    sv.q C730, 0($sp) # 16-byte Folded Spill
 ; CHECK-NEXT:    mtv $1, S020
 ; CHECK-NEXT:    #APP
 ; CHECK-NEXT:    .set push

@@ -186,4 +186,5 @@ end:
 !1 = !{!"branch_weights", i32 1, i32 1000}
 ; CHECK-LABEL: copy_in_successor:
 ; CHECK:         mfc1 [[T:\$[0-9]+]], $f12
-; CHECK-NEXT:    mtv [[T]],
+; CHECK-NOT:     {{jr|jal|bne|beq|\$1,}}
+; CHECK:         mtv [[T]],

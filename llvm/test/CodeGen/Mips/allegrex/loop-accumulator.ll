@@ -10,17 +10,17 @@ define i64 @dot(ptr %p, ptr %q, i32 %n) #0 {
 ; CHECK-NEXT:    blez $6, $BB0_4
 ; CHECK-NEXT:    sll $1, $6, 2
 ; CHECK-NEXT:  # %bb.1: # %for.body.preheader
-; CHECK-NEXT:    addu $2, $5, $1
 ; CHECK-NEXT:    mtlo $zero
 ; CHECK-NEXT:    mthi $zero
+; CHECK-NEXT:    addu $2, $5, $1
 ; CHECK-NEXT:  $BB0_2: # %for.body
 ; CHECK-NEXT:    # =>This Inner Loop Header: Depth=1
 ; CHECK-NEXT:    lw $1, 0($4)
 ; CHECK-NEXT:    lw $3, 0($5)
-; CHECK-NEXT:    madd $3, $1
 ; CHECK-NEXT:    addiu $5, $5, 4
-; CHECK-NEXT:    bne $5, $2, $BB0_2
 ; CHECK-NEXT:    addiu $4, $4, 4
+; CHECK-NEXT:    bne $5, $2, $BB0_2
+; CHECK-NEXT:    madd $3, $1
 ; CHECK-NEXT:  # %bb.3:
 ; CHECK-NEXT:    mflo $2
 ; CHECK-NEXT:    jr $ra
@@ -59,17 +59,17 @@ define i64 @minus(ptr %p, ptr %q, i32 %n, i64 %s) #0 {
 ; CHECK-NEXT:    blez $6, $BB1_4
 ; CHECK-NEXT:    sll $1, $6, 2
 ; CHECK-NEXT:  # %bb.1: # %for.body.preheader
-; CHECK-NEXT:    addu $2, $5, $1
 ; CHECK-NEXT:    mtlo $8
 ; CHECK-NEXT:    mthi $9
+; CHECK-NEXT:    addu $2, $5, $1
 ; CHECK-NEXT:  $BB1_2: # %for.body
 ; CHECK-NEXT:    # =>This Inner Loop Header: Depth=1
 ; CHECK-NEXT:    lw $1, 0($4)
 ; CHECK-NEXT:    lw $3, 0($5)
-; CHECK-NEXT:    msub $3, $1
 ; CHECK-NEXT:    addiu $5, $5, 4
-; CHECK-NEXT:    bne $5, $2, $BB1_2
 ; CHECK-NEXT:    addiu $4, $4, 4
+; CHECK-NEXT:    bne $5, $2, $BB1_2
+; CHECK-NEXT:    msub $3, $1
 ; CHECK-NEXT:  # %bb.3:
 ; CHECK-NEXT:    mflo $8
 ; CHECK-NEXT:    mfhi $9
@@ -107,25 +107,25 @@ define i64 @two_products(ptr %p, ptr %q, i32 %n) #0 {
 ; CHECK-NEXT:    blez $6, $BB2_4
 ; CHECK-NEXT:    sll $1, $6, 2
 ; CHECK-NEXT:  # %bb.1: # %for.body.preheader
+; CHECK-NEXT:    addiu $2, $5, 4
+; CHECK-NEXT:    addiu $3, $4, 4
+; CHECK-NEXT:    mtlo $zero
+; CHECK-NEXT:    mthi $zero
 ; CHECK-NEXT:    addiu $1, $1, -4
 ; CHECK-NEXT:    ins $1, $zero, 0, 3
 ; CHECK-NEXT:    addu $1, $1, $5
-; CHECK-NEXT:    addiu $2, $1, 12
-; CHECK-NEXT:    addiu $3, $4, 4
-; CHECK-NEXT:    addiu $4, $5, 4
-; CHECK-NEXT:    mtlo $zero
-; CHECK-NEXT:    mthi $zero
+; CHECK-NEXT:    addiu $4, $1, 12
 ; CHECK-NEXT:  $BB2_2: # %for.body
 ; CHECK-NEXT:    # =>This Inner Loop Header: Depth=1
 ; CHECK-NEXT:    lw $1, -4($3)
-; CHECK-NEXT:    lw $5, -4($4)
+; CHECK-NEXT:    lw $5, -4($2)
 ; CHECK-NEXT:    madd $5, $1
 ; CHECK-NEXT:    lw $1, 0($3)
-; CHECK-NEXT:    lw $5, 0($4)
-; CHECK-NEXT:    madd $5, $1
-; CHECK-NEXT:    addiu $4, $4, 8
-; CHECK-NEXT:    bne $4, $2, $BB2_2
+; CHECK-NEXT:    lw $5, 0($2)
+; CHECK-NEXT:    addiu $2, $2, 8
 ; CHECK-NEXT:    addiu $3, $3, 8
+; CHECK-NEXT:    bne $2, $4, $BB2_2
+; CHECK-NEXT:    madd $5, $1
 ; CHECK-NEXT:  # %bb.3:
 ; CHECK-NEXT:    mflo $2
 ; CHECK-NEXT:    jr $ra
@@ -173,22 +173,22 @@ define void @every_sum(ptr %p, ptr %q, i32 %n, ptr %r) #1 {
 ; CHECK-NEXT:    blez $6, $BB3_3
 ; CHECK-NEXT:    sll $1, $6, 3
 ; CHECK-NEXT:  # %bb.1: # %for.body.preheader
-; CHECK-NEXT:    addu $2, $7, $1
 ; CHECK-NEXT:    mtlo $zero
 ; CHECK-NEXT:    mthi $zero
+; CHECK-NEXT:    addu $2, $7, $1
 ; CHECK-NEXT:  $BB3_2: # %for.body
 ; CHECK-NEXT:    # =>This Inner Loop Header: Depth=1
 ; CHECK-NEXT:    lw $1, 0($4)
 ; CHECK-NEXT:    lw $3, 0($5)
+; CHECK-NEXT:    addiu $5, $5, 4
 ; CHECK-NEXT:    madd $3, $1
 ; CHECK-NEXT:    mflo $1
 ; CHECK-NEXT:    mfhi $3
 ; CHECK-NEXT:    sw $3, 4($7)
 ; CHECK-NEXT:    sw $1, 0($7)
-; CHECK-NEXT:    addiu $4, $4, 4
 ; CHECK-NEXT:    addiu $7, $7, 8
 ; CHECK-NEXT:    bne $7, $2, $BB3_2
-; CHECK-NEXT:    addiu $5, $5, 4
+; CHECK-NEXT:    addiu $4, $4, 4
 ; CHECK-NEXT:  $BB3_3: # %for.cond.cleanup
 ; CHECK-NEXT:    jr $ra
 ; CHECK-NEXT:    nop
@@ -223,42 +223,42 @@ define void @two_sums(ptr %p, ptr %q, i32 %n, ptr %r) #1 {
 ; CHECK-NEXT:    blez $6, $BB4_4
 ; CHECK-NEXT:    sll $1, $6, 2
 ; CHECK-NEXT:  # %bb.1: # %for.body.preheader
-; CHECK-NEXT:    addu $8, $5, $1
 ; CHECK-NEXT:    addiu $2, $zero, 0
-; CHECK-NEXT:    addiu $9, $zero, 0
 ; CHECK-NEXT:    addiu $3, $zero, 0
 ; CHECK-NEXT:    addiu $6, $zero, 0
+; CHECK-NEXT:    addiu $9, $zero, 0
+; CHECK-NEXT:    addu $8, $5, $1
 ; CHECK-NEXT:  $BB4_2: # %for.body
 ; CHECK-NEXT:    # =>This Inner Loop Header: Depth=1
 ; CHECK-NEXT:    lw $1, 0($4)
-; CHECK-NEXT:    mtlo $2
-; CHECK-NEXT:    mthi $9
-; CHECK-NEXT:    madd $1, $1
-; CHECK-NEXT:    mfhi $9
-; CHECK-NEXT:    mflo $2
 ; CHECK-NEXT:    lw $10, 0($5)
-; CHECK-NEXT:    mtlo $3
-; CHECK-NEXT:    mthi $6
-; CHECK-NEXT:    madd $10, $1
-; CHECK-NEXT:    mfhi $6
-; CHECK-NEXT:    mflo $3
+; CHECK-NEXT:    mtlo $6
+; CHECK-NEXT:    mthi $9
 ; CHECK-NEXT:    addiu $5, $5, 4
-; CHECK-NEXT:    bne $5, $8, $BB4_2
 ; CHECK-NEXT:    addiu $4, $4, 4
+; CHECK-NEXT:    madd $10, $1
+; CHECK-NEXT:    mfhi $9
+; CHECK-NEXT:    mflo $6
+; CHECK-NEXT:    mtlo $2
+; CHECK-NEXT:    mthi $3
+; CHECK-NEXT:    madd $1, $1
+; CHECK-NEXT:    mfhi $3
+; CHECK-NEXT:    bne $5, $8, $BB4_2
+; CHECK-NEXT:    mflo $2
 ; CHECK-NEXT:  # %bb.3: # %for.body
 ; CHECK-NEXT:    j $BB4_5
 ; CHECK-NEXT:    nop
 ; CHECK-NEXT:  $BB4_4:
-; CHECK-NEXT:    addiu $3, $zero, 0
 ; CHECK-NEXT:    addiu $6, $zero, 0
-; CHECK-NEXT:    addiu $2, $zero, 0
 ; CHECK-NEXT:    addiu $9, $zero, 0
+; CHECK-NEXT:    addiu $2, $zero, 0
+; CHECK-NEXT:    addiu $3, $zero, 0
 ; CHECK-NEXT:  $BB4_5: # %for.cond.cleanup
+; CHECK-NEXT:    sw $6, 0($7)
+; CHECK-NEXT:    sw $9, 4($7)
 ; CHECK-NEXT:    sw $2, 8($7)
-; CHECK-NEXT:    sw $3, 0($7)
-; CHECK-NEXT:    sw $9, 12($7)
 ; CHECK-NEXT:    jr $ra
-; CHECK-NEXT:    sw $6, 4($7)
+; CHECK-NEXT:    sw $3, 12($7)
 entry:
   %cmp21 = icmp sgt i32 %n, 0
   br i1 %cmp21, label %for.body, label %for.cond.cleanup
@@ -296,27 +296,27 @@ define i64 @with_division(ptr %p, ptr %q, i32 %n) #0 {
 ; CHECK-NEXT:    blez $6, $BB5_4
 ; CHECK-NEXT:    sll $1, $6, 2
 ; CHECK-NEXT:  # %bb.1: # %for.body.preheader
-; CHECK-NEXT:    addu $6, $5, $1
 ; CHECK-NEXT:    addiu $2, $zero, 0
+; CHECK-NEXT:    addiu $3, $zero, 0
+; CHECK-NEXT:    addu $6, $5, $1
 ; CHECK-NEXT:    lui $1, 21845
 ; CHECK-NEXT:    ori $7, $1, 21846
-; CHECK-NEXT:    addiu $3, $zero, 0
 ; CHECK-NEXT:  $BB5_2: # %for.body
 ; CHECK-NEXT:    # =>This Inner Loop Header: Depth=1
 ; CHECK-NEXT:    lw $1, 0($4)
+; CHECK-NEXT:    lw $9, 0($5)
+; CHECK-NEXT:    addiu $5, $5, 4
+; CHECK-NEXT:    addiu $4, $4, 4
 ; CHECK-NEXT:    mult $1, $7
 ; CHECK-NEXT:    mfhi $1
-; CHECK-NEXT:    srl $8, $1, 31
-; CHECK-NEXT:    addu $1, $1, $8
-; CHECK-NEXT:    lw $8, 0($5)
 ; CHECK-NEXT:    mtlo $2
 ; CHECK-NEXT:    mthi $3
-; CHECK-NEXT:    madd $1, $8
+; CHECK-NEXT:    srl $8, $1, 31
+; CHECK-NEXT:    addu $1, $1, $8
+; CHECK-NEXT:    madd $1, $9
 ; CHECK-NEXT:    mfhi $3
-; CHECK-NEXT:    mflo $2
-; CHECK-NEXT:    addiu $5, $5, 4
 ; CHECK-NEXT:    bne $5, $6, $BB5_2
-; CHECK-NEXT:    addiu $4, $4, 4
+; CHECK-NEXT:    mflo $2
 ; CHECK-NEXT:  # %bb.3: # %for.cond.cleanup
 ; CHECK-NEXT:    jr $ra
 ; CHECK-NEXT:    nop
@@ -367,21 +367,21 @@ define i64 @with_call(ptr %p, i32 %n) #2 {
 ; CHECK-NEXT:    .cfi_offset 17, -20
 ; CHECK-NEXT:    .cfi_offset 16, -24
 ; CHECK-NEXT:    blez $5, $BB6_4
-; CHECK-NEXT:    move $16, $4
-; CHECK-NEXT:  # %bb.1: # %for.body.preheader
 ; CHECK-NEXT:    sll $1, $5, 2
-; CHECK-NEXT:    addu $19, $4, $1
+; CHECK-NEXT:  # %bb.1: # %for.body.preheader
+; CHECK-NEXT:    move $16, $4
 ; CHECK-NEXT:    addiu $17, $zero, 0
 ; CHECK-NEXT:    addiu $18, $zero, 0
+; CHECK-NEXT:    addu $19, $4, $1
 ; CHECK-NEXT:  $BB6_2: # %for.body
 ; CHECK-NEXT:    # =>This Inner Loop Header: Depth=1
 ; CHECK-NEXT:    jal next
 ; CHECK-NEXT:    lw $20, 0($16)
 ; CHECK-NEXT:    mtlo $17
 ; CHECK-NEXT:    mthi $18
+; CHECK-NEXT:    addiu $16, $16, 4
 ; CHECK-NEXT:    madd $2, $20
 ; CHECK-NEXT:    mfhi $18
-; CHECK-NEXT:    addiu $16, $16, 4
 ; CHECK-NEXT:    bne $16, $19, $BB6_2
 ; CHECK-NEXT:    mflo $17
 ; CHECK-NEXT:  # %bb.3: # %for.body
@@ -441,13 +441,13 @@ define i64 @two_exits(ptr %p, ptr %q, i32 %n) #0 {
 ; CHECK-NEXT:    # in Loop: Header=BB7_1 Depth=1
 ; CHECK-NEXT:    lw $1, 0($5)
 ; CHECK-NEXT:    mthi $3
+; CHECK-NEXT:    addiu $6, $6, -1
+; CHECK-NEXT:    addiu $5, $5, 4
+; CHECK-NEXT:    addiu $4, $4, 4
 ; CHECK-NEXT:    madd $1, $7
 ; CHECK-NEXT:    mfhi $3
-; CHECK-NEXT:    mflo $2
-; CHECK-NEXT:    addiu $4, $4, 4
-; CHECK-NEXT:    addiu $6, $6, -1
 ; CHECK-NEXT:    bnez $6, $BB7_1
-; CHECK-NEXT:    addiu $5, $5, 4
+; CHECK-NEXT:    mflo $2
 ; CHECK-NEXT:  $BB7_3: # %cleanup
 ; CHECK-NEXT:    jr $ra
 ; CHECK-NEXT:    nop
