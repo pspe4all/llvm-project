@@ -928,6 +928,14 @@ bool MipsDelaySlotFiller::searchRange(MachineBasicBlock &MBB, IterTy Begin,
         usesVFPU(*CurrI, *STI.getRegisterInfo()))
       continue;
 
+    // When $at is reserved, it goes from one instruction to the next one, as
+    // between the FPU and the VFPU: it does not cross the jump.
+    if (std::is_same_v<IterTy, Iter> &&
+        MBB.getParent()->getRegInfo().isReserved(Mips::AT) &&
+        (CurrI->definesRegister(Mips::AT, STI.getRegisterInfo()) ||
+         CurrI->readsRegister(Mips::AT, STI.getRegisterInfo())))
+      continue;
+
     bool InMicroMipsMode = STI.inMicroMipsMode();
     const MipsInstrInfo *TII = STI.getInstrInfo();
     unsigned Opcode = (*Slot).getOpcode();
