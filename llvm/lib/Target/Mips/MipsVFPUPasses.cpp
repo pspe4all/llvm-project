@@ -79,6 +79,9 @@ static PrefixOperands getPrefixOperands(const MachineInstr &MI,
     P.SourceS = 1, P.SourceT = 2, P.S = 3, P.T = 4, P.D = 5;
     P.FoldS = false;
     break;
+  VFPU_MORE(PseudoVSCL):
+    P.SourceS = 1, P.S = 3, P.D = 4;
+    break;
   VFPU_ALL(PseudoVMOV):
     P.SourceS = 1, P.S = 2, P.D = 3;
     break;
@@ -333,6 +336,17 @@ MipsVFPUExpand::getTransposed(MCRegister Reg,
   llvm_unreachable("a matrix without its transposed name");
 }
 
+/// Whether a move gives the line of the identity matrix that is at the same
+/// place as its register, which is what vidt does.
+static bool isIdentityLine(const MachineInstr &MI, const MipsRegisterInfo &RI) {
+  unsigned Prefix = MI.getOperand(2).getImm();
+  if (MI.getOperand(3).getImm() != MipsVFPU::NoTargetPrefix ||
+      Prefix >> 8 != 0xF0)
+    return false;
+  unsigned Line = RI.getEncodingValue(MI.getOperand(0).getReg()) & 3;
+  return (Prefix & 0xFF) == 1u << 2 * Line;
+}
+
 /// One access for each part of the register
 void MipsVFPUExpand::expandMemory(MachineInstr &MI, unsigned Opcode,
                                   ArrayRef<unsigned> Parts, unsigned Step) {
@@ -528,6 +542,32 @@ bool MipsVFPUExpand::expand(MachineInstr &MI) {
     return true;
   }
 
+  VFPU_MORE(PseudoVSELCS): {
+    BuildMI(MBB, MI, DL, TII->get(VCMP_S))
+        .addImm(MI.getOperand(3).getImm())
+        .addReg(MI.getOperand(1).getReg())
+        .addReg(MI.getOperand(2).getReg());
+    unsigned Move = Opcode == PseudoVSELCS_P   ? VCMOVT_P
+                    : Opcode == PseudoVSELCS_T ? VCMOVT_T
+                                               : VCMOVT_Q;
+    BuildMI(MBB, MI, DL, TII->get(Move), MI.getOperand(0).getReg())
+        .add(MI.getOperand(5))
+        .add(MI.getOperand(4))
+        .addImm(0);
+    return true;
+  }
+
+  case PseudoVBRT:
+  case PseudoVBRF:
+    BuildMI(MBB, MI, DL, TII->get(VCMP_S))
+        .add(MI.getOperand(2))
+        .add(MI.getOperand(0))
+        .add(MI.getOperand(1));
+    BuildMI(MBB, MI, DL, TII->get(Opcode == PseudoVBRT ? BVT : BVF))
+        .addImm(0)
+        .add(MI.getOperand(3));
+    return true;
+
   VFPU_ALL(PseudoVCMP):
     BuildMI(MBB, MI, DL,
             TII->get(Opcode == PseudoVCMP_S   ? VCMP_S
@@ -543,6 +583,10 @@ bool MipsVFPUExpand::expand(MachineInstr &MI) {
     return true;
 
   VFPU_ALL(PseudoVMOV): {
+    if (Opcode == PseudoVMOV_Q && isIdentityLine(MI, *RI)) {
+      BuildMI(MBB, MI, DL, TII->get(VIDT_Q), MI.getOperand(0).getReg());
+      return true;
+    }
     // One instruction does this when nothing has taken the prefix.
     PrefixOperands P = getPrefixOperands(MI, *RI);
     unsigned Prefix = onlyLanes(MI.getOperand(P.S).getImm(), P.Lanes);

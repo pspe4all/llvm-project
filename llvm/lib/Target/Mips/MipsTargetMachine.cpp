@@ -71,6 +71,7 @@ extern "C" LLVM_ABI LLVM_EXTERNAL_VISIBILITY void LLVMInitializeMipsTarget() {
   initializeMipsDAGToDAGISelLegacyPass(*PR);
   initializeMipsSetMachineRegisterFlagsPass(*PR);
   initializeMipsLoopAccumulatorPass(*PR);
+  initializeMipsVFPUFloatsPass(*PR);
   initializeMipsVFPUMatricesPass(*PR);
   initializeMipsVFPUFoldPrefixesPass(*PR);
   initializeMipsVFPUExpandPass(*PR);
@@ -246,8 +247,10 @@ void MipsPassConfig::addIRPasses() {
     addPass(createMips16HardFloatPass());
 }
 bool MipsPassConfig::addPreISel() {
-  if (getOptLevel() != CodeGenOptLevel::None)
+  if (getOptLevel() != CodeGenOptLevel::None) {
     addPass(createMipsVFPUMatricesPass());
+    addPass(createMipsVFPUFloatsPass());
+  }
   return false;
 }
 

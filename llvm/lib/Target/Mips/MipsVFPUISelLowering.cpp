@@ -152,7 +152,8 @@ void MipsSETargetLowering::addVFPUTypes() {
       setCondCodeAction(CC, VT, Expand);
 
   setTargetDAGCombine(
-      {ISD::FMUL, ISD::BITCAST, ISD::BUILD_VECTOR, ISD::VSELECT});
+      {ISD::FMUL, ISD::BITCAST, ISD::BUILD_VECTOR, ISD::VSELECT, ISD::SELECT,
+       ISD::VECTOR_SHUFFLE, ISD::INSERT_VECTOR_ELT});
 }
 
 //===----------------------------------------------------------------------===//
@@ -187,10 +188,15 @@ static SDValue getUndef(SelectionDAG &DAG, const SDLoc &DL, EVT VT) {
   return SDValue(DAG.getMachineNode(TargetOpcode::IMPLICIT_DEF, DL, VT), 0);
 }
 
+static SDValue getConstant(SelectionDAG &DAG, const SDLoc &DL, EVT VT,
+                           ArrayRef<SDValue> Elements);
+
 /// An f32 or an i32 as a number in the VFPU, and the opposite
 static SDValue toVFPU(SelectionDAG &DAG, const SDLoc &DL, SDValue V) {
   if (V.getValueType() == MVT::v1f32)
     return V;
+  if (isa<ConstantFPSDNode>(V))
+    return getConstant(DAG, DL, MVT::v1f32, V);
   return DAG.getNode(ISD::BITCAST, DL, MVT::v1f32, V);
 }
 static SDValue fromVFPU(SelectionDAG &DAG, const SDLoc &DL, SDValue V, EVT VT) {
@@ -351,6 +357,36 @@ static SDValue lowerConstant(SelectionDAG &DAG, const SDLoc &DL, EVT VT,
   return getMove(DAG, DL, getUndef(DAG, DL, VT), Prefix);
 }
 
+/// A constant, at once: later, its numbers may be ones that are in memory.
+static SDValue getConstant(SelectionDAG &DAG, const SDLoc &DL, EVT VT,
+                           ArrayRef<SDValue> Elements) {
+  SmallVector<std::optional<uint32_t>, 16> Values;
+  SmallVector<Constant *, 16> Numbers;
+  for (SDValue Element : Elements) {
+    auto *C = dyn_cast<ConstantFPSDNode>(Element);
+    if (!C) {
+      assert(Element.isUndef() && "not a constant");
+      Values.push_back(std::nullopt);
+      Numbers.push_back(PoisonValue::get(Type::getFloatTy(*DAG.getContext())));
+      continue;
+    }
+    Values.push_back(C->getValueAPF().bitcastToAPInt().getZExtValue());
+    Numbers.push_back(const_cast<ConstantFP *>(C->getConstantFPValue()));
+  }
+  if (all_of(Values, [](auto &V) { return !V; }))
+    return getUndef(DAG, DL, VT);
+  if (SDValue V = lowerConstant(DAG, DL, VT, Values))
+    return V;
+  const TargetLowering &TLI = DAG.getTargetLoweringInfo();
+  Align Alignment(VT == MVT::v1f32 ? 4 : 16);
+  SDValue Address =
+      DAG.getConstantPool(ConstantVector::get(Numbers),
+                          TLI.getPointerTy(DAG.getDataLayout()), Alignment);
+  return DAG.getLoad(
+      VT, DL, DAG.getEntryNode(), Address,
+      MachinePointerInfo::getConstantPool(DAG.getMachineFunction()), Alignment);
+}
+
 //===----------------------------------------------------------------------===//
 // Vectors made of other things
 //===----------------------------------------------------------------------===//
@@ -395,6 +431,31 @@ SDValue MipsSETargetLowering::lowerVFPUBuildVector(SDValue Op,
     SDValue V = getSequence(DAG, DL, VT, First, Mips::vs00);
     return getMove(DAG, DL, V, 0);
   }
+  // When half of the numbers are constants, all of these at once first; or only
+  // the zeros
+  for (bool OnlyZeros : {false, true}) {
+    SmallVector<std::optional<uint32_t>, 16> Constants(N);
+    unsigned Known = 0;
+    for (auto [I, V] : enumerate(Op->op_values()))
+      if (auto *C = dyn_cast<ConstantFPSDNode>(V)) {
+        uint32_t Bits = C->getValueAPF().bitcastToAPInt().getZExtValue();
+        if (OnlyZeros && Bits)
+          continue;
+        Constants[I] = Bits;
+        ++Known;
+      }
+    if (Known < 2 || Known * 2 < N)
+      break;
+    SDValue Result = lowerConstant(DAG, DL, VT, Constants);
+    // A move with a prefix is two instructions.
+    if (!Result || (Known == 2 && Result->getNumOperands()))
+      continue;
+    for (auto [I, V] : enumerate(Op->op_values()))
+      if (!Constants[I] && !V.isUndef())
+        Result = DAG.getTargetInsertSubreg(getLane(VT, I), DL, VT, Result,
+                                           toVFPU(DAG, DL, V));
+    return Result;
+  }
   SmallVector<SDValue, 16> Lanes;
   for (SDValue V : Op->op_values()) {
     if (V.isUndef())
@@ -430,6 +491,7 @@ static SDValue buildMatrixFromVectors(SDNode *N, SelectionDAG &DAG) {
   MVT Column = getColumnType(VT.getSimpleVT());
   for (bool Rows : {false, true}) {
     SmallVector<SDValue, 4> Sources(Size);
+    SmallVector<SmallVector<SDValue, 4>, 4> Constants(Size);
     bool Match = true;
     for (unsigned I = 0; I != Size * Size && Match; ++I) {
       SDValue V = N->getOperand(I);
@@ -437,6 +499,11 @@ static SDValue buildMatrixFromVectors(SDNode *N, SelectionDAG &DAG) {
         continue;
       unsigned Which = Rows ? I % Size : I / Size;
       unsigned Lane = Rows ? I / Size : I % Size;
+      if (isa<ConstantFPSDNode>(V)) {
+        Constants[Which].resize(Size, DAG.getUNDEF(MVT::f32));
+        Constants[Which][Lane] = V;
+        continue;
+      }
       Match = V.getOpcode() == ISD::EXTRACT_VECTOR_ELT &&
               V.getOperand(0).getValueType() == Column &&
               isa<ConstantSDNode>(V.getOperand(1)) &&
@@ -445,12 +512,42 @@ static SDValue buildMatrixFromVectors(SDNode *N, SelectionDAG &DAG) {
       if (Match)
         Sources[Which] = V.getOperand(0);
     }
-    if (!Match || !all_of(Sources, [](SDValue V) { return bool(V); }))
+    if (!Match || none_of(Sources, [](SDValue V) { return bool(V); }))
+      continue;
+    for (unsigned I = 0; I != Size && Match; ++I) {
+      if (Constants[I].empty())
+        Match = bool(Sources[I]);
+      else if (Sources[I])
+        Match = false;
+      else
+        Sources[I] = getConstant(DAG, SDLoc(N), Column, Constants[I]);
+    }
+    if (!Match)
       continue;
     return getSequence(DAG, SDLoc(N), VT, Sources,
                        getLines(VT.getSimpleVT(), Rows));
   }
   return SDValue();
+}
+
+/// Whether a constant matrix has an instruction
+static bool hasInstruction(SDValue V, SelectionDAG &DAG) {
+  SmallVector<std::optional<uint32_t>, 16> Values;
+  for (SDValue Element : V->op_values()) {
+    if (auto *C = dyn_cast<ConstantFPSDNode>(Element))
+      Values.push_back(C->getValueAPF().bitcastToAPInt().getZExtValue());
+    else
+      Values.push_back(std::nullopt);
+  }
+  return bool(lowerConstant(DAG, SDLoc(V), V.getValueType(), Values));
+}
+
+static bool isConstantMatrix(SDValue V) {
+  return V.getOpcode() == ISD::BUILD_VECTOR &&
+         V.getValueType().getVectorElementType() == MVT::f32 &&
+         all_of(V->op_values(), [](SDValue Element) {
+           return Element.isUndef() || isa<ConstantFPSDNode>(Element);
+         });
 }
 
 /// A shuffle of two matrices whose columns, or whose rows, are each a column or
@@ -469,7 +566,11 @@ static SDValue shuffleLines(SelectionDAG &DAG, const SDLoc &DL, EVT VT,
   // Where each line comes from; no index for one that does not matter
   int From[4] = {-1, -1, -1, -1};
   unsigned Index[4] = {0, 0, 0, 0};
-  int InPlace[2] = {0, 0};
+  int InPlace[2] = {0, 0}, Count[2] = {0, 0};
+  // The lines of a constant are made one by one: what is in memory is long to
+  // read.
+  bool IsConstant[2] = {isConstantMatrix(V[0]), isConstantMatrix(V[1])};
+  SDValue Constants[4];
   for (int L = 0; L != Size; ++L) {
     int Lanes[4];
     for (int I = 0; I != Size; ++I) {
@@ -486,6 +587,20 @@ static SDValue shuffleLines(SelectionDAG &DAG, const SDLoc &DL, EVT VT,
       ++InPlace[1];
       continue;
     }
+    ++Count[From[L]];
+    if (IsConstant[From[L]]) {
+      SmallVector<SDValue, 4> Elements;
+      for (int I = 0; I != Size; ++I)
+        Elements.push_back(Lanes[I] < 0 ? DAG.getUNDEF(MVT::f32)
+                                        : V[From[L]].getOperand(Lanes[I]));
+      Constants[L] = getConstant(DAG, DL, Line, Elements);
+      Index[L] = Indices[L];
+      for (int I = 0; I != Size; ++I)
+        if (Lanes[I] >= 0 && Lanes[I] != (Rows ? I * Size + L : L * Size + I))
+          Index[L] = 0;
+      InPlace[From[L]] += Index[L] != 0;
+      continue;
+    }
     Index[L] = findSubRegister(TRI, MatrixRC, VT, LineRC, Line,
                                ArrayRef<int>(Lanes, Size));
     if (!Index[L])
@@ -500,6 +615,15 @@ static SDValue shuffleLines(SelectionDAG &DAG, const SDLoc &DL, EVT VT,
     }
   }
 
+  auto GetLine = [&](int L) {
+    if (Constants[L])
+      return Constants[L];
+    return DAG.getTargetExtractSubreg(Index[L], DL, Line, V[From[L]]);
+  };
+  // Start with a constant only when one instruction makes several of the lines.
+  for (int I : {0, 1})
+    if (IsConstant[I] && (Count[I] < 2 || !hasInstruction(V[I], DAG)))
+      InPlace[I] = 0;
   int Base = InPlace[1] > InPlace[0] ? 1 : 0;
   Moved = Size - InPlace[Base];
   if (InPlace[Base]) {
@@ -507,16 +631,13 @@ static SDValue shuffleLines(SelectionDAG &DAG, const SDLoc &DL, EVT VT,
     SDValue Result = V[Base];
     for (int L = 0; L != Size; ++L)
       if (From[L] >= 0 && (From[L] != Base || Index[L] != Indices[L]))
-        Result = DAG.getTargetInsertSubreg(
-            Indices[L], DL, VT, Result,
-            DAG.getTargetExtractSubreg(Index[L], DL, Line, V[From[L]]));
+        Result = DAG.getTargetInsertSubreg(Indices[L], DL, VT, Result,
+                                           GetLine(L));
     return Result;
   }
   SmallVector<SDValue, 4> Lines;
   for (int L = 0; L != Size; ++L)
-    Lines.push_back(From[L] < 0 ? getUndef(DAG, DL, Line)
-                                : DAG.getTargetExtractSubreg(
-                                      Index[L], DL, Line, V[From[L]]));
+    Lines.push_back(From[L] < 0 ? getUndef(DAG, DL, Line) : GetLine(L));
   return getSequence(DAG, DL, VT, Lines, Indices);
 }
 
@@ -706,7 +827,215 @@ SDValue MipsSETargetLowering::lowerVFPUSelect(SDValue Op,
                      DAG.getTargetConstant(MipsVFPU::EZ, DL, MVT::i32), F, T);
 }
 
+/// A number that is in the VFPU, though its type is the one of the FPU. Depth is
+/// for the operations that go there with their operands.
+static bool isInVFPU(SDValue V, unsigned Depth = 0) {
+  switch (V.getOpcode()) {
+  default:
+    return false;
+  case ISD::BITCAST:
+    return V.getOperand(0).getValueType() == MVT::v1f32;
+  case ISD::EXTRACT_VECTOR_ELT:
+    return isVFPUType(V.getOperand(0).getValueType()) &&
+           isa<ConstantSDNode>(V.getOperand(1));
+  case ISD::FADD:
+  case ISD::FSUB:
+  case ISD::FMUL:
+  case ISD::FNEG:
+  case ISD::FABS:
+    return Depth && V.hasOneUse() && any_of(V->op_values(), [&](SDValue Op) {
+             return isInVFPU(Op, Depth - 1);
+           });
+  }
+}
+
+/// A comparison of two f32, as one of the VFPU: the operands of vcmp.s and its
+/// condition. Always is for when the result must be in the VFPU too.
+static bool getComparison(SDValue Cond, const MipsSubtarget &STI,
+                          SelectionDAG &DAG, bool Always, SDValue &A,
+                          SDValue &B, SDValue &Condition, bool &Opposite) {
+  if (Cond.getOpcode() != ISD::SETCC ||
+      Cond.getOperand(0).getValueType() != MVT::f32)
+    return false;
+  ISD::CondCode CC = cast<CondCodeSDNode>(Cond.getOperand(2))->get();
+  if (!hasCondition(CC))
+    return false;
+  A = Cond.getOperand(0);
+  B = Cond.getOperand(1);
+  if (!Always && !STI.useVFPUFloat()) {
+    // One of the two at least must be there, and the other not in the FPU.
+    bool There[2] = {isInVFPU(A), isInVFPU(B)};
+    if ((!There[0] && !isa<ConstantFPSDNode>(A)) ||
+        (!There[1] && !isa<ConstantFPSDNode>(B)) || (!There[0] && !There[1]))
+      return false;
+  }
+  SDLoc DL(Cond);
+  unsigned C = getCondition(CC, Opposite);
+  bool IsZero = isNullFPConstant(B) ||
+                (isa<ConstantFPSDNode>(B) &&
+                 cast<ConstantFPSDNode>(B)->getValueAPF().isZero());
+  A = toVFPU(DAG, DL, A);
+  B = toVFPU(DAG, DL, B);
+  if (IsZero && (C == MipsVFPU::EQ || C == MipsVFPU::NE)) {
+    C = C == MipsVFPU::EQ ? MipsVFPU::EZ : MipsVFPU::NZ;
+    B = A;
+  }
+  Condition = DAG.getTargetConstant(C, DL, MVT::i32);
+  return true;
+}
+
+/// What depends on a comparison between numbers that are in the VFPU
+SDValue MipsSETargetLowering::lowerVFPUCompare(SDValue Op,
+                                               SelectionDAG &DAG) const {
+  SDLoc DL(Op);
+  SDValue A, B, Condition;
+  bool Opposite;
+  switch (Op.getOpcode()) {
+  default:
+    return SDValue();
+  case ISD::BRCOND:
+    if (!getComparison(Op.getOperand(1), Subtarget, DAG, false, A, B, Condition,
+                       Opposite))
+      return SDValue();
+    return DAG.getNode(Opposite ? MipsISD::VBRF : MipsISD::VBRT, DL, MVT::Other,
+                       Op.getOperand(0), A, B, Condition, Op.getOperand(2));
+  case ISD::SELECT:
+  case ISD::SETCC: {
+    if (Op.getValueType() != MVT::i32)
+      return SDValue();
+    bool IsSelect = Op.getOpcode() == ISD::SELECT;
+    if (!getComparison(IsSelect ? Op.getOperand(0) : Op, Subtarget, DAG, false,
+                       A, B, Condition, Opposite))
+      return SDValue();
+    SDValue T = IsSelect ? Op.getOperand(1) : DAG.getConstant(1, DL, MVT::i32);
+    SDValue F = IsSelect ? Op.getOperand(2) : DAG.getConstant(0, DL, MVT::i32);
+    if (Opposite)
+      std::swap(T, F);
+    return DAG.getNode(MipsISD::VSELCC, DL, MVT::i32, A, B, Condition, T, F);
+  }
+  }
+}
+
 //===----------------------------------------------------------------------===//
+
+namespace {
+/// Where a number comes from: a place in a vector, or a constant of a prefix
+struct LaneSource {
+  SDValue Vector;
+  unsigned Bits = 0; // Of a prefix, as if it were its first number
+};
+} // namespace
+
+static std::optional<LaneSource> findLane(SDValue V, int Lane) {
+  LaneSource Result;
+  bool Neg = false, Abs = false;
+  for (unsigned Depth = 0; Depth != 16; ++Depth) {
+    bool Single = Lane < 0;
+    if (V.isUndef())
+      return Result;
+    switch (V.getOpcode()) {
+    default:
+      if (Single || !isVFPUType(V.getValueType()))
+        return std::nullopt;
+      Result.Vector = V;
+      if (Lane > 3)
+        return std::nullopt;
+      Result.Bits = Lane | Abs << 8 | Neg << 16;
+      return Result;
+    case ISD::ConstantFP: {
+      uint32_t Bits =
+          cast<ConstantFPSDNode>(V)->getValueAPF().bitcastToAPInt()
+              .getZExtValue();
+      if (Abs)
+        Bits &= 0x7FFFFFFF;
+      Result.Bits = getPrefixConstant(Bits ^ (Neg ? 0x80000000 : 0));
+      if (!Result.Bits)
+        return std::nullopt;
+      return Result;
+    }
+    case ISD::FNEG:
+      Neg ^= !Abs;
+      V = V.getOperand(0);
+      break;
+    case ISD::FABS:
+      Abs = true;
+      V = V.getOperand(0);
+      break;
+    case ISD::EXTRACT_VECTOR_ELT:
+      if (!isa<ConstantSDNode>(V.getOperand(1)))
+        return std::nullopt;
+      Lane = V.getConstantOperandVal(1);
+      V = V.getOperand(0);
+      break;
+    case ISD::BITCAST:
+      if (!Single || V.getOperand(0).getValueType() != MVT::v1f32)
+        return std::nullopt;
+      V = V.getOperand(0);
+      Lane = 0;
+      break;
+    case ISD::BUILD_VECTOR:
+      V = V.getOperand(Lane);
+      Lane = -1;
+      break;
+    case ISD::INSERT_VECTOR_ELT: {
+      auto *Index = dyn_cast<ConstantSDNode>(V.getOperand(2));
+      if (!Index)
+        return std::nullopt;
+      if (int(Index->getZExtValue()) == Lane) {
+        V = V.getOperand(1);
+        Lane = -1;
+      } else {
+        V = V.getOperand(0);
+      }
+      break;
+    }
+    case ISD::VECTOR_SHUFFLE: {
+      int M = cast<ShuffleVectorSDNode>(V)->getMaskElt(Lane);
+      if (M < 0)
+        return Result;
+      int N = V.getValueType().getVectorNumElements();
+      V = V.getOperand(M / N);
+      Lane = M % N;
+      break;
+    }
+    }
+  }
+  return std::nullopt;
+}
+
+/// The numbers of one vector in another order, with other signs or with
+/// constants: one move does it, or nothing when another instruction can take the
+/// prefix.
+static SDValue getPrefixedMove(SDNode *N, SelectionDAG &DAG) {
+  EVT VT = N->getValueType(0);
+  if (!isFloatVector(VT) || VT == MVT::v1f32)
+    return SDValue();
+  SDValue Source;
+  unsigned Prefix = MipsVFPU::NoSourcePrefix, Changed = 0;
+  bool OnlyPlaces = true;
+  for (unsigned I = 0, E = VT.getVectorNumElements(); I != E; ++I) {
+    std::optional<LaneSource> From = findLane(SDValue(N, 0), I);
+    if (!From)
+      return SDValue();
+    if (!From->Vector && !From->Bits)
+      continue;
+    if (From->Vector) {
+      if ((Source && Source != From->Vector) ||
+          From->Vector.getValueType() != VT)
+        return SDValue();
+      Source = From->Vector;
+    }
+    Prefix = (Prefix & ~(3u << 2 * I)) | (From->Bits & 3) << 2 * I |
+             (From->Bits & ~3u) << I;
+    Changed += From->Bits != I;
+    OnlyPlaces &= From->Bits < 4;
+  }
+  // The other ways are as good for one number, or for a mere shuffle.
+  if (!Source || Changed < 2 ||
+      (OnlyPlaces && N->getOpcode() == ISD::VECTOR_SHUFFLE))
+    return SDValue();
+  return getMove(DAG, SDLoc(N), Source, Prefix);
+}
 
 static SDValue getSplat(SDValue V, SelectionDAG &DAG);
 
@@ -788,6 +1117,9 @@ SDValue MipsSETargetLowering::lowerVFPUOperation(SDValue Op,
     EVT PartVT = Op.getOperand(0).getValueType();
     if (!isVFPUType(PartVT))
       return SDValue();
+    if (PartVT == MVT::v1f32 && !isMatrix(VT))
+      if (SDValue Splat = getSplat(Op, DAG))
+        return getMove(DAG, DL, getSequence(DAG, DL, VT, Splat, Mips::vs00), 0);
     if (VT == MVT::v4f32 || VT == MVT::v4i32)
       if (PartVT.getVectorNumElements() == 2)
         return getSequence(DAG, DL, VT, {Op.getOperand(0), Op.getOperand(1)},
@@ -916,6 +1248,9 @@ static SDValue getSplat(SDValue V, SelectionDAG &DAG) {
       return SDValue();
     return DAG.getNode(ISD::SCALAR_TO_VECTOR, DL, MVT::v1f32, Splat);
   }
+  if (V.getOpcode() == ISD::CONCAT_VECTORS &&
+      V.getOperand(0).getValueType() == MVT::v1f32 && all_equal(V->op_values()))
+    return V.getOperand(0);
   if (V.getOpcode() == ISD::VECTOR_SHUFFLE) {
     auto *Shuffle = cast<ShuffleVectorSDNode>(V);
     if (!Shuffle->isSplat() || Shuffle->getSplatIndex() < 0)
@@ -951,6 +1286,32 @@ SDValue MipsSETargetLowering::performVFPUCombine(SDNode *N,
                      N->getOperand(1), N->getOperand(2));
   }
 
+  case ISD::SELECT: {
+    // vcmp, then vcmovt for the whole vector
+    bool IsFloat = VT == MVT::f32 && Subtarget.useVFPUFloat();
+    if (!IsFloat && (!isVFPUType(VT) || isMatrix(VT)))
+      return SDValue();
+    SDValue A, B, Condition;
+    bool Opposite;
+    if (!getComparison(N->getOperand(0), Subtarget, DAG, true, A, B, Condition,
+                       Opposite))
+      return SDValue();
+    SDValue T = N->getOperand(1), F = N->getOperand(2);
+    if (Opposite)
+      std::swap(T, F);
+    if (!IsFloat)
+      return DAG.getNode(MipsISD::VSELCC, DL, VT, A, B, Condition, T, F);
+    return fromVFPU(DAG, DL,
+                    DAG.getNode(MipsISD::VSELCC, DL, MVT::v1f32, A, B,
+                                Condition, toVFPU(DAG, DL, T),
+                                toVFPU(DAG, DL, F)),
+                    VT);
+  }
+
+  case ISD::VECTOR_SHUFFLE:
+  case ISD::INSERT_VECTOR_ELT:
+    return getPrefixedMove(N, DAG);
+
   case ISD::FMUL:
     // By one number
     if (!isVFPUType(VT) || VT == MVT::v1f32)
@@ -977,18 +1338,11 @@ SDValue MipsSETargetLowering::performVFPUCombine(SDNode *N,
     case ISD::FABS:
       break;
     }
-    auto IsThere = [](SDValue Op) {
-      if (Op.getOpcode() == ISD::BITCAST)
-        return Op.getOperand(0).getValueType() == MVT::v1f32;
-      return Op.getOpcode() == ISD::EXTRACT_VECTOR_ELT &&
-             isVFPUType(Op.getOperand(0).getValueType()) &&
-             isa<ConstantSDNode>(Op.getOperand(1));
-    };
-    if (none_of(V->op_values(), IsThere))
+    if (none_of(V->op_values(), [](SDValue Op) { return isInVFPU(Op, 2); }))
       return SDValue();
     SmallVector<SDValue, 2> Ops;
     for (SDValue Op : V->op_values())
-      Ops.push_back(DAG.getNode(ISD::BITCAST, DL, MVT::v1f32, Op));
+      Ops.push_back(toVFPU(DAG, DL, Op));
     return DAG.getNode(V.getOpcode(), DL, VT, Ops, V->getFlags());
   }
 
@@ -1017,7 +1371,7 @@ SDValue MipsSETargetLowering::performVFPUCombine(SDNode *N,
     }
     if (isMatrix(VT))
       return buildMatrixFromVectors(N, DAG);
-    return SDValue();
+    return getPrefixedMove(N, DAG);
   }
   }
   return SDValue();

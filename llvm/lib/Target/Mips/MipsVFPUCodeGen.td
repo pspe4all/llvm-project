@@ -162,6 +162,12 @@ def MipsVSelCC : SDNode<"MipsISD::VSELCC",
                                              SDTCisSameAs<0, 4>,
                                              SDTCisSameAs<0, 5>]>>;
 
+// Branches when the condition of vcmp is true, or when it is not
+def SDT_MipsVBr : SDTypeProfile<0, 4, [SDTCisVT<0, v1f32>, SDTCisVT<1, v1f32>,
+                                       SDTCisVT<2, i32>, SDTCisVT<3, OtherVT>]>;
+def MipsVBrT : SDNode<"MipsISD::VBRT", SDT_MipsVBr, [SDNPHasChain]>;
+def MipsVBrF : SDNode<"MipsISD::VBRF", SDT_MipsVBr, [SDNPHasChain]>;
+
 // With prefixes
 foreach op = ["vadd", "vsub", "vmul"] in
   foreach z = TSPTQ in
@@ -175,6 +181,10 @@ foreach op = ["vmin", "vmax"] in
         : VFPUMapped<op#"."#z.Suffix, (outs z.RC:$vd),
                      (ins z.RC:$vs, z.RC:$vt, i32imm:$ps, i32imm:$pt,
                           i32imm:$pd)>;
+foreach z = TPTQ in
+  def PseudoVSCL_#!toupper(z.Suffix)
+      : VFPUMapped<"vscl."#z.Suffix, (outs z.RC:$vd),
+                   (ins z.RC:$vs, VFPR_S:$vt, i32imm:$ps, i32imm:$pd)>;
 foreach op = ["vdot", "vhdp"] in
   foreach z = TPTQ in
     def Pseudo#!toupper(op)#_#!toupper(z.Suffix)
@@ -206,6 +216,31 @@ foreach z = TSPTQ in {
                    [(set z.VT:$vd, (select (i32 GPR32:$cond), z.VT:$t,
                                            z.VT:$f))]>;
 }
+// The same with one comparison for all the numbers
+let Constraints = "$vd = $f", Defs = [VFPU_CC] in
+foreach z = TPTQ in
+  def PseudoVSELCS_#!toupper(z.Suffix)
+      : VFPUPseudo<(outs z.RC:$vd),
+                   (ins VFPR_S:$vs, VFPR_S:$vt, i32imm:$cond, z.RC:$t,
+                        z.RC:$f)>;
+// Without vcmovt, for a general register
+let usesCustomInserter = 1 in
+def PseudoSELECT_VCC
+    : VFPUPseudo<(outs GPR32:$rd),
+                 (ins VFPR_S:$vs, VFPR_S:$vt, i32imm:$cond, GPR32:$t, GPR32:$f),
+                 [(set i32:$rd, (MipsVSelCC v1f32:$vs, v1f32:$vt, timm:$cond,
+                                            i32:$t, i32:$f))]>;
+// vcmp, then bvt or bvf
+let isBranch = 1, isTerminator = 1, Defs = [VFPU_CC, AT], Size = 12 in {
+  def PseudoVBRT
+      : VFPUPseudo<(outs), (ins VFPR_S:$vs, VFPR_S:$vt, i32imm:$cond,
+                                brtarget:$offset),
+                   [(MipsVBrT v1f32:$vs, v1f32:$vt, timm:$cond, bb:$offset)]>;
+  def PseudoVBRF
+      : VFPUPseudo<(outs), (ins VFPR_S:$vs, VFPR_S:$vt, i32imm:$cond,
+                                brtarget:$offset),
+                   [(MipsVBrF v1f32:$vs, v1f32:$vt, timm:$cond, bb:$offset)]>;
+}
 let usesCustomInserter = 1 in {
   def PseudoSELECT_VM3
       : VFPUPseudo<(outs VFPR_M3:$vd), (ins GPR32:$cond, VFPR_M3:$t, VFPR_M3:$f),
@@ -235,7 +270,10 @@ foreach z = TSPTQ in {
 foreach z = TPTQ in {
   defvar N = !toupper(z.Suffix);
   def : Pat<(z.VT (MipsVScale z.VT:$a, v1f32:$b)),
-            (!cast<Instruction>("VSCL_"#N) $a, $b)>;
+            (!cast<Instruction>("PseudoVSCL_"#N) $a, $b, NoPS, NoPD)>;
+  foreach vt = [z.VT, z.IVT] in
+    def : Pat<(vt (MipsVSelCC v1f32:$a, v1f32:$b, timm:$c, vt:$t, vt:$f)),
+              (!cast<Instruction>("PseudoVSELCS_"#N) $a, $b, timm:$c, $t, $f)>;
   def : Pat<(z.VT (MipsVSelCC z.VT:$a, z.VT:$b, timm:$c, z.VT:$t, z.VT:$f)),
             (!cast<Instruction>("PseudoVSELCC_"#N) $a, $b, timm:$c, $t, $f)>;
   def : Pat<(z.IVT (MipsVSelCC z.VT:$a, z.VT:$b, timm:$c, z.IVT:$t,
@@ -323,7 +361,7 @@ foreach z = TPTQ in {
               (!cast<Instruction>(!toupper(op)#"_"#N) $a)>;
   def : Pat<(z.VT (!cast<Intrinsic>("int_mips_vfpu_vscl_"#s) z.VT:$a,
                                                              v1f32:$b)),
-            (!cast<Instruction>("VSCL_"#N) $a, $b)>;
+            (!cast<Instruction>("PseudoVSCL_"#N) $a, $b, NoPS, NoPD)>;
   // This one needs its result apart from its source.
   def : Pat<(z.VT (!cast<Intrinsic>("int_mips_vfpu_vrot_"#s) v1f32:$a,
                                                              timm:$i)),
