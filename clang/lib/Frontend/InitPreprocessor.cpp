@@ -254,6 +254,10 @@ static void DefineExactWidthIntType(const LangOptions &LangOpts,
   if (TypeWidth == 16)
     Ty = IsSigned ? TI.getInt16Type() : TI.getUInt16Type();
 
+  // And for int32_t: GCC makes it with long for some of the targets of newlib.
+  if (TypeWidth == 32)
+    Ty = TI.getIntTypeByWidth(32, IsSigned);
+
   const char *Prefix = IsSigned ? "__INT" : "__UINT";
 
   DefineType(Prefix + Twine(TypeWidth) + "_TYPE__", Ty, Builder);
@@ -278,6 +282,9 @@ static void DefineExactWidthIntTypeSize(TargetInfo::IntType Ty,
 
   // We don't need to define a _WIDTH macro for the exact-width types because
   // we already know the width.
+  if (TypeWidth == 32)
+    Ty = TI.getIntTypeByWidth(32, IsSigned);
+
   const char *Prefix = IsSigned ? "__INT" : "__UINT";
   DefineTypeSize(Prefix + Twine(TypeWidth) + "_MAX__", Ty, TI, Builder);
 }

@@ -4578,7 +4578,8 @@ MipsTargetLowering::getRegForInlineAsmConstraint(const TargetRegisterInfo *TRI,
     case 'r':
       if ((VT == MVT::i32 || VT == MVT::i16 || VT == MVT::i8 ||
            VT == MVT::i1) ||
-          (VT == MVT::f32 && Subtarget.useSoftFloat())) {
+          // A float goes there as its bits, as with GCC.
+          VT == MVT::f32) {
         if (Subtarget.inMips16Mode())
           return std::make_pair(0U, &Mips::CPU16RegsRegClass);
         return std::make_pair(0U, &Mips::GPR32RegClass);

@@ -580,6 +580,11 @@ public:
     parser.addAliasForDirective(".word", ".4byte");
     parser.addAliasForDirective(".dword", ".8byte");
 
+    // The Allegrex always has its vector unit: the feature only says whether the
+    // compiler uses it. As with GAS, hand-written instructions need no option.
+    if (isAllegrex() && !hasVFPU())
+      copySTI().ToggleFeature(Mips::FeatureVFPU);
+
     // Initialize the set of available features.
     setAvailableFeatures(ComputeAvailableFeatures(getSTI().getFeatureBits()));
 
@@ -6689,6 +6694,12 @@ bool MipsAsmParser::parseOperand(OperandVector &Operands, StringRef Mnemonic) {
   MCAsmParser &Parser = getParser();
   LLVM_DEBUG(dbgs() << "parseOperand\n");
 
+  // "wt", for the usual way through the cache, says nothing more.
+  if (Mnemonic == "sv.q" && Parser.getTok().is(AsmToken::Identifier) &&
+      Parser.getTok().getString() == "wt") {
+    Parser.Lex();
+    return false;
+  }
   // The last word of "sv.q C000, 0($4), wb"
   if (Mnemonic == "sv.q" && Parser.getTok().is(AsmToken::Identifier) &&
       Parser.getTok().getString() == "wb") {

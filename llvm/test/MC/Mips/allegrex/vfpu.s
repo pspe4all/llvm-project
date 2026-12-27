@@ -1,12 +1,9 @@
 # RUN: llvm-mc %s -triple=mipsallegrexel-sony-psp -mattr=+vfpu,+vfpu-raw -show-encoding | FileCheck %s
-# RUN: not llvm-mc %s -triple=mipsallegrexel-sony-psp -filetype=null 2>&1 | FileCheck %s --check-prefix=OFF
 # RUN: llvm-mc %s -triple=mipsallegrexel-sony-psp -mattr=+vfpu,+vfpu-raw -filetype=obj -o %t
 # RUN: llvm-objdump -d --mattr=+vfpu --no-print-imm-hex %t | FileCheck %s --check-prefix=DIS
 
-# OFF: error: instruction requires a CPU feature not currently enabled
 
   .set noreorder
-
 # The registers, with or without the size
 # CHECK: vadd.s S000, S123, S733        # encoding: [0x00,0x66,0x7f,0x60]
   vadd.s S000, S123, S733
@@ -113,6 +110,8 @@
   sv.q C120, -16($5)
 # CHECK: sv.q C120, -16($5), wb         # encoding: [0xf2,0xff,0xa6,0xf8]
   sv.q C120, -16($5), wb
+# CHECK: sv.q C120, -16($5)             # encoding: [0xf0,0xff,0xa6,0xf8]
+  sv.q C120, -16($5), wt
 # CHECK: lvl.q C120, 12($5)
   lvl.q C120, 12($5)
 # CHECK: svr.q C120, 0($5)
