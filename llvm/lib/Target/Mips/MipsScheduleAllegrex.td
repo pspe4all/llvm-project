@@ -45,7 +45,9 @@ def AllegrexWriteDiv : SchedWriteRes<[AllegrexIssue, AllegrexMDU]> {
   let ReleaseAtCycles = [1, 36];
 }
 def AllegrexWriteFPU : SchedWriteRes<[AllegrexIssue]> { let Latency = 5; }
-def AllegrexWriteFMove : SchedWriteRes<[AllegrexIssue]> { let Latency = 3; }
+// To the FPU, from the memory or from the processor
+def AllegrexWriteToFPU : SchedWriteRes<[AllegrexIssue]> { let Latency = 4; }
+def AllegrexWriteFromFPU : SchedWriteRes<[AllegrexIssue]> { let Latency = 3; }
 def AllegrexWriteFDiv : SchedWriteRes<[AllegrexIssue, AllegrexFDiv]> {
   let Latency = 31;
   let ReleaseAtCycles = [1, 30];
@@ -63,8 +65,7 @@ def : InstRW<[AllegrexWriteALU], (instrs ADDiu, ADDu, SUBu, AND, ANDi, OR, ORi,
                                   MAX_ALLEGREX, MIN_ALLEGREX, WSBW,
                                   BITREV_ALLEGREX, SW, SH, SB, SWC1)>;
 
-def : InstRW<[AllegrexWriteLoad], (instrs LW, LH, LHu, LB, LBu, LWL, LWR,
-                                   LWC1)>;
+def : InstRW<[AllegrexWriteLoad], (instrs LW, LH, LHu, LB, LBu, LWL, LWR)>;
 
 def : InstRW<[AllegrexWriteMul], (instrs MULT, MULTu, PseudoMULT, PseudoMULTu)>;
 
@@ -81,7 +82,8 @@ def : InstRW<[AllegrexWriteFPU], (instrs FADD_S, FSUB_S, FMUL_S, FMOV_S,
                                   CVT_W_S, TRUNC_W_S, ROUND_W_S, CEIL_W_S,
                                   FLOOR_W_S, FCMP_S32)>;
 
-def : InstRW<[AllegrexWriteFMove], (instrs MTC1, MFC1)>;
+def : InstRW<[AllegrexWriteToFPU], (instrs MTC1, LWC1)>;
+def : InstRW<[AllegrexWriteFromFPU], (instrs MFC1)>;
 
 def : InstRW<[AllegrexWriteFDiv], (instrs FDIV_S)>;
 def : InstRW<[AllegrexWriteFSqrt], (instrs FSQRT_S)>;
