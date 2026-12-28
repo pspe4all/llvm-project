@@ -1,4 +1,4 @@
-// Android, Cygwin and OpenBSD use emutls by default.
+// Android, Cygwin, OpenBSD and the PSP use emutls by default.
 // Clang should pass -femulated-tls to cc1 if they are used,
 // and cc1 should set up EmulatedTLS to LLVM CodeGen.
 //
@@ -11,6 +11,8 @@
 // RUN: %clang -### --target=x86_64-pc-cygwin %s 2>&1 \
 // RUN:   | FileCheck -check-prefix=EMU %s
 // RUN: %clang -### --target=i686-pc-openbsd %s 2>&1 \
+// RUN:   | FileCheck -check-prefix=EMU %s
+// RUN: %clang -### --target=mipsallegrexel-sony-psp %s 2>&1 \
 // RUN:   | FileCheck -check-prefix=EMU %s
 
 // RUN: %clang -### -target arm-linux-androideabi -fno-emulated-tls -femulated-tls %s 2>&1 \
