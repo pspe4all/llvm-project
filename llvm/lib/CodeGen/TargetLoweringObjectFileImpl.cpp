@@ -218,8 +218,10 @@ void TargetLoweringObjectFileELF::Initialize(MCContext &Ctx,
 
     // FreeBSD must be explicit about the data size and using pcrel since it's
     // assembler/linker won't do the automatic conversion that the Linux tools
-    // do.
-    if (isPositionIndependent() || TgtM.getTargetTriple().isOSFreeBSD()) {
+    // do. The PSP moves its programs when it loads them, although their code is
+    // static, and LLD keeps no relocations for .eh_frame.
+    if (isPositionIndependent() || TgtM.getTargetTriple().isOSFreeBSD() ||
+        TgtM.getTargetTriple().getOSName() == "psp") {
       PersonalityEncoding |= dwarf::DW_EH_PE_pcrel | dwarf::DW_EH_PE_sdata4;
       LSDAEncoding = dwarf::DW_EH_PE_pcrel | dwarf::DW_EH_PE_sdata4;
     }
