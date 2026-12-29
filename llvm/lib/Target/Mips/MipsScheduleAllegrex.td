@@ -103,7 +103,7 @@ def : InstRW<[AllegrexWriteVMove],
              (instregex "^(Pseudo)?V(MOV|SAT0|SAT1|CMP|ABS|NEG|ZERO|ONE|"
                         "CST)_[SPTQ]$",
                         "^V[FI]IM_S$", "^PseudoVMOVM_[SPTQ]$",
-                        "^PseudoVBR[TF]$")>;
+                        "^PseudoVBR[TF](_[PTQ])?$")>;
 
 def AllegrexWriteVAdd : AllegrexVFPUWrite<1, 5>;
 def : InstRW<[AllegrexWriteVAdd],

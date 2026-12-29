@@ -559,14 +559,28 @@ bool MipsVFPUExpand::expand(MachineInstr &MI) {
 
   case PseudoVBRT:
   case PseudoVBRF:
-    BuildMI(MBB, MI, DL, TII->get(VCMP_S))
-        .add(MI.getOperand(2))
+  VFPU_MORE(PseudoVBRT):
+  VFPU_MORE(PseudoVBRF): {
+    unsigned Compare = VCMP_S;
+    if (Opcode == PseudoVBRT_P || Opcode == PseudoVBRF_P)
+      Compare = VCMP_P;
+    else if (Opcode == PseudoVBRT_T || Opcode == PseudoVBRF_T)
+      Compare = VCMP_T;
+    else if (Opcode == PseudoVBRT_Q || Opcode == PseudoVBRF_Q)
+      Compare = VCMP_Q;
+    bool IsTrue = Opcode == PseudoVBRT || Opcode == PseudoVBRT_P ||
+                  Opcode == PseudoVBRT_T || Opcode == PseudoVBRT_Q;
+    // The condition, then the result that decides
+    unsigned Condition = MI.getOperand(2).getImm();
+    BuildMI(MBB, MI, DL, TII->get(Compare))
+        .addImm(Condition & 15)
         .add(MI.getOperand(0))
         .add(MI.getOperand(1));
-    BuildMI(MBB, MI, DL, TII->get(Opcode == PseudoVBRT ? BVT : BVF))
-        .addImm(0)
+    BuildMI(MBB, MI, DL, TII->get(IsTrue ? BVT : BVF))
+        .addImm(Condition >> 4)
         .add(MI.getOperand(3));
     return true;
+  }
 
   VFPU_ALL(PseudoVCMP):
     BuildMI(MBB, MI, DL,
