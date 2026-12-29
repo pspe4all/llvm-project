@@ -9,8 +9,9 @@
 // The Allegrex issues one instruction at a time, in order, and waits by itself
 // for a result that is not ready. The figures of the caches are not here.
 //
-// Those of the FPU, of the products and of vmin and the like are measured on
-// a PSP, with the cycle counter of the processor.
+// All are measured on a PSP, with the hardware counters of the processor. In
+// the VFPU, an instruction that works on one number at a time gives the last
+// one first: the latency here is that of the first one, thus of all.
 //
 //===----------------------------------------------------------------------===//
 
@@ -19,7 +20,7 @@ def MipsAllegrexModel : SchedMachineModel {
   let MicroOpBufferSize = 0;
   let LoadLatency = 3;
   let MispredictPenalty = 3;
-  let HighLatency = 36;
+  let HighLatency = 34;
   let PostRAScheduler = 1;
   // An instruction that is not below takes one cycle.
   let CompleteModel = 0;
@@ -30,23 +31,37 @@ let SchedModel = MipsAllegrexModel in {
 def AllegrexIssue : ProcResource<1> { let BufferSize = 0; }
 def AllegrexMDU   : ProcResource<1> { let BufferSize = 0; }
 def AllegrexFDiv  : ProcResource<1> { let BufferSize = 0; }
+// A load or a store that follows a store waits for the memory.
+def AllegrexMem   : ProcResource<1> { let BufferSize = 0; }
 
 def AllegrexWriteALU : SchedWriteRes<[AllegrexIssue]>;
-def AllegrexWriteLoad : SchedWriteRes<[AllegrexIssue]> { let Latency = 3; }
+def AllegrexWriteLoad : SchedWriteRes<[AllegrexIssue, AllegrexMem]> {
+  let Latency = 3;
+}
+def AllegrexWriteStore : SchedWriteRes<[AllegrexIssue, AllegrexMem]> {
+  let ReleaseAtCycles = [1, 3];
+}
 def AllegrexWriteMul : SchedWriteRes<[AllegrexIssue, AllegrexMDU]> {
   let Latency = 3;
 }
 def AllegrexWriteMAdd : SchedWriteRes<[AllegrexIssue, AllegrexMDU]> {
-  let Latency = 4;
+  let Latency = 3;
   let ReleaseAtCycles = [1, 4];
 }
 def AllegrexWriteDiv : SchedWriteRes<[AllegrexIssue, AllegrexMDU]> {
-  let Latency = 36;
-  let ReleaseAtCycles = [1, 36];
+  let Latency = 34; // 18 for small numbers
+  let ReleaseAtCycles = [1, 34];
 }
 def AllegrexWriteFPU : SchedWriteRes<[AllegrexIssue]> { let Latency = 5; }
-// To the FPU, from the memory or from the processor
+def AllegrexWriteFCmp : SchedWriteRes<[AllegrexIssue]>;
+// From the memory or from the processor to the FPU, the result is there after
+// three cycles, but nothing writes to the same register before five. The next
+// instruction often does, once the registers are chosen: four gives better code
+// than three.
 def AllegrexWriteToFPU : SchedWriteRes<[AllegrexIssue]> { let Latency = 4; }
+def AllegrexWriteLoadFPU : SchedWriteRes<[AllegrexIssue, AllegrexMem]> {
+  let Latency = 4;
+}
 def AllegrexWriteFromFPU : SchedWriteRes<[AllegrexIssue]> { let Latency = 3; }
 def AllegrexWriteFDiv : SchedWriteRes<[AllegrexIssue, AllegrexFDiv]> {
   let Latency = 31;
@@ -63,7 +78,9 @@ def : InstRW<[AllegrexWriteALU], (instrs ADDiu, ADDu, SUBu, AND, ANDi, OR, ORi,
                                   ROTRV, SEB, SEH, WSBH, EXT, INS, MOVZ_I_I,
                                   MOVN_I_I, CLZ_ALLEGREX, CLO_ALLEGREX,
                                   MAX_ALLEGREX, MIN_ALLEGREX, WSBW,
-                                  BITREV_ALLEGREX, SW, SH, SB, SWC1)>;
+                                  BITREV_ALLEGREX)>;
+
+def : InstRW<[AllegrexWriteStore], (instrs SW, SH, SB, SWC1)>;
 
 def : InstRW<[AllegrexWriteLoad], (instrs LW, LH, LHu, LB, LBu, LWL, LWR)>;
 
@@ -80,9 +97,12 @@ def : InstRW<[AllegrexWriteDiv], (instrs SDIV, UDIV, PseudoSDIV, PseudoUDIV)>;
 def : InstRW<[AllegrexWriteFPU], (instrs FADD_S, FSUB_S, FMUL_S, FMOV_S,
                                   FNEG_S, FABS_S, CVT_S_W,
                                   CVT_W_S, TRUNC_W_S, ROUND_W_S, CEIL_W_S,
-                                  FLOOR_W_S, FCMP_S32)>;
+                                  FLOOR_W_S)>;
 
-def : InstRW<[AllegrexWriteToFPU], (instrs MTC1, LWC1)>;
+def : InstRW<[AllegrexWriteFCmp], (instrs FCMP_S32)>;
+
+def : InstRW<[AllegrexWriteToFPU], (instrs MTC1)>;
+def : InstRW<[AllegrexWriteLoadFPU], (instrs LWC1)>;
 def : InstRW<[AllegrexWriteFromFPU], (instrs MFC1)>;
 
 def : InstRW<[AllegrexWriteFDiv], (instrs FDIV_S)>;
@@ -102,7 +122,8 @@ def AllegrexWriteVMove : AllegrexVFPUWrite<1, 3>;
 def : InstRW<[AllegrexWriteVMove],
              (instregex "^(Pseudo)?V(MOV|SAT0|SAT1|CMP|ABS|NEG|ZERO|ONE|"
                         "CST)_[SPTQ]$",
-                        "^V[FI]IM_S$", "^PseudoVMOVM_[SPTQ]$",
+                        "^PseudoVMOVM_[SPTQ]$", "^VU?[SC]2I_[SP]$",
+                        "^VI2U?[SC]_[PQ]$", "^VT(4444|5551|5650)_Q$",
                         "^PseudoVBR[TF](_[PTQ])?$")>;
 
 def AllegrexWriteVAdd : AllegrexVFPUWrite<1, 5>;
@@ -110,7 +131,10 @@ def : InstRW<[AllegrexWriteVAdd],
              (instregex "^(Pseudo)?V(ADD|SUB|MUL|SCL|OCP|CMOVT|CMOVF|MIN|"
                         "MAX|SGN|SGE|SLT|SCMP)_[SPTQ]$",
                         "^PseudoVSELC[CS]_[SPTQ]$",
-                        "^VF2I[NZUD]_[SPTQ]$", "^VI2F_[SPTQ]$")>;
+                        "^VF2I[NZUD]_[SPTQ]$", "^VI2F_[SPTQ]$",
+                        "^V[FI]IM_S$", "^VSOCP_[SP]$", "^VBFY[12]_[PQ]$",
+                        "^VSRT[1234]_Q$", "^VF2H_[PQ]$", "^VH2F_[SP]$",
+                        "^VLGB_S$", "^VSB[NZ]_S$", "^VWBN_S$")>;
 
 def AllegrexWriteVDot : AllegrexVFPUWrite<1, 7>;
 def : InstRW<[AllegrexWriteVDot],
@@ -137,6 +161,15 @@ def : InstRW<[AllegrexWriteVSlow4],
                         "NRCP|NSIN|REXP2)_Q$",
                         "^(Pseudo)?VH?TFM4_Q$", "^VQMUL_Q$")>;
 
+def AllegrexWriteVRndS : AllegrexVFPUWrite<3, 5>;
+def AllegrexWriteVRndP : AllegrexVFPUWrite<6, 8>;
+def AllegrexWriteVRndT : AllegrexVFPUWrite<9, 11>;
+def AllegrexWriteVRndQ : AllegrexVFPUWrite<12, 14>;
+def : InstRW<[AllegrexWriteVRndS], (instregex "^VRND(I|F1|F2)_S$")>;
+def : InstRW<[AllegrexWriteVRndP], (instregex "^VRND(I|F1|F2)_P$")>;
+def : InstRW<[AllegrexWriteVRndT], (instregex "^VRND(I|F1|F2)_T$")>;
+def : InstRW<[AllegrexWriteVRndQ], (instregex "^VRND(I|F1|F2)_Q$")>;
+
 def AllegrexWriteVDivS : AllegrexVFPUWrite<14, 17>;
 def AllegrexWriteVDivP : AllegrexVFPUWrite<28, 31>;
 def AllegrexWriteVDivT : AllegrexVFPUWrite<42, 45>;
@@ -150,11 +183,18 @@ def AllegrexWriteVMatP : AllegrexVFPUWrite<2, 4>;
 def AllegrexWriteVMatT : AllegrexVFPUWrite<3, 5>;
 def AllegrexWriteVMatQ : AllegrexVFPUWrite<4, 6>;
 def : InstRW<[AllegrexWriteVMatP],
-             (instregex "^(Pseudo)?VM(MOV|TRN|IDT|ZERO|ONE|SCL)_P$")>;
+             (instregex "^(Pseudo)?VM(MOV|TRN|IDT|ZERO|ONE)_P$")>;
 def : InstRW<[AllegrexWriteVMatT],
-             (instregex "^(Pseudo)?VM(MOV|TRN|IDT|ZERO|ONE|SCL)_T$")>;
+             (instregex "^(Pseudo)?VM(MOV|TRN|IDT|ZERO|ONE)_T$")>;
 def : InstRW<[AllegrexWriteVMatQ],
-             (instregex "^(Pseudo)?VM(MOV|TRN|IDT|ZERO|ONE|SCL)_Q$")>;
+             (instregex "^(Pseudo)?VM(MOV|TRN|IDT|ZERO|ONE)_Q$")>;
+
+def AllegrexWriteVMSclP : AllegrexVFPUWrite<2, 6>;
+def AllegrexWriteVMSclT : AllegrexVFPUWrite<3, 7>;
+def AllegrexWriteVMSclQ : AllegrexVFPUWrite<4, 8>;
+def : InstRW<[AllegrexWriteVMSclP], (instregex "^(Pseudo)?VMSCL_P$")>;
+def : InstRW<[AllegrexWriteVMSclT], (instregex "^(Pseudo)?VMSCL_T$")>;
+def : InstRW<[AllegrexWriteVMSclQ], (instregex "^(Pseudo)?VMSCL_Q$")>;
 
 def AllegrexWriteVMMulP : AllegrexVFPUWrite<4, 10>;
 def AllegrexWriteVMMulT : AllegrexVFPUWrite<9, 15>;
@@ -163,15 +203,19 @@ def : InstRW<[AllegrexWriteVMMulP], (instregex "^(Pseudo)?VMMUL_P$")>;
 def : InstRW<[AllegrexWriteVMMulT], (instregex "^(Pseudo)?VMMUL_T$")>;
 def : InstRW<[AllegrexWriteVMMulQ], (instregex "^(Pseudo)?VMMUL_Q$")>;
 
-def AllegrexWriteVLoad : AllegrexVFPUWrite<1, 3>;
-def : InstRW<[AllegrexWriteVLoad], (instregex "^LV_[SQ]$", "^MTV$")>;
+def AllegrexWriteVFromCPU : AllegrexVFPUWrite<1, 3>;
+def : InstRW<[AllegrexWriteVFromCPU], (instregex "^MTV$")>;
+def AllegrexWriteVLoad
+    : SchedWriteRes<[AllegrexIssue, AllegrexVFPU, AllegrexMem]> {
+  let Latency = 3;
+}
+def : InstRW<[AllegrexWriteVLoad], (instregex "^LV_[SQ]$")>;
 // The processor waits for these.
-def AllegrexWriteVStore : SchedWriteRes<[AllegrexIssue]> {
-  let Latency = 7;
-  let ReleaseAtCycles = [7];
+def AllegrexWriteVStore : SchedWriteRes<[AllegrexIssue, AllegrexMem]> {
+  let ReleaseAtCycles = [5, 7];
 }
 def AllegrexWriteVToCPU : SchedWriteRes<[AllegrexIssue]> {
-  let Latency = 7;
+  let Latency = 8;
   let ReleaseAtCycles = [6];
 }
 def : InstRW<[AllegrexWriteVStore], (instregex "^SV_[SQ]$", "^SV[LR]_Q$")>;
