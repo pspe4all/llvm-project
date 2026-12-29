@@ -162,8 +162,10 @@ def MipsVSelCC : SDNode<"MipsISD::VSELCC",
                                              SDTCisSameAs<0, 4>,
                                              SDTCisSameAs<0, 5>]>>;
 
-// Branches when the condition of vcmp is true, or when it is not
-def SDT_MipsVBr : SDTypeProfile<0, 4, [SDTCisVT<0, v1f32>, SDTCisVT<1, v1f32>,
+// Branches when a result of vcmp is true, or when it is not. The number that
+// follows what is compared has the condition, then which result in bits 4 to 6:
+// that of one number, 4 for any of them, 5 for all.
+def SDT_MipsVBr : SDTypeProfile<0, 4, [SDTCisVec<0>, SDTCisSameAs<0, 1>,
                                        SDTCisVT<2, i32>, SDTCisVT<3, OtherVT>]>;
 def MipsVBrT : SDNode<"MipsISD::VBRT", SDT_MipsVBr, [SDNPHasChain]>;
 def MipsVBrF : SDNode<"MipsISD::VBRF", SDT_MipsVBr, [SDNPHasChain]>;
@@ -240,6 +242,17 @@ let isBranch = 1, isTerminator = 1, Defs = [VFPU_CC, AT], Size = 12 in {
       : VFPUPseudo<(outs), (ins VFPR_S:$vs, VFPR_S:$vt, i32imm:$cond,
                                 brtarget:$offset),
                    [(MipsVBrF v1f32:$vs, v1f32:$vt, timm:$cond, bb:$offset)]>;
+  foreach z = TPTQ in {
+    defvar N = !toupper(z.Suffix);
+    def PseudoVBRT_#N
+        : VFPUPseudo<(outs), (ins z.RC:$vs, z.RC:$vt, i32imm:$cond,
+                                  brtarget:$offset),
+                     [(MipsVBrT z.VT:$vs, z.VT:$vt, timm:$cond, bb:$offset)]>;
+    def PseudoVBRF_#N
+        : VFPUPseudo<(outs), (ins z.RC:$vs, z.RC:$vt, i32imm:$cond,
+                                  brtarget:$offset),
+                     [(MipsVBrF z.VT:$vs, z.VT:$vt, timm:$cond, bb:$offset)]>;
+  }
 }
 let usesCustomInserter = 1 in {
   def PseudoSELECT_VM3

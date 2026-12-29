@@ -884,6 +884,52 @@ static bool getComparison(SDValue Cond, const MipsSubtarget &STI,
   return true;
 }
 
+/// A test of one bit of what vcmp gives: the operands of vcmp, its condition
+/// with the number of the bit above, and Opposite when the bit must be zero.
+static bool getComparedBit(SDValue Cond, SelectionDAG &DAG, SDValue &A,
+                           SDValue &B, SDValue &Condition, bool &Opposite) {
+  Opposite = false;
+  unsigned Shift = 0;
+  if (Cond.getOpcode() == ISD::SETCC) {
+    ISD::CondCode CC = cast<CondCodeSDNode>(Cond.getOperand(2))->get();
+    if ((CC != ISD::SETEQ && CC != ISD::SETNE) ||
+        !isNullConstant(Cond.getOperand(1)))
+      return false;
+    Opposite = CC == ISD::SETEQ;
+    Cond = Cond.getOperand(0);
+  }
+  if (Cond.getOpcode() != ISD::AND || !Cond.hasOneUse())
+    return false;
+  auto *Mask = dyn_cast<ConstantSDNode>(Cond.getOperand(1));
+  if (!Mask || !Mask->getAPIntValue().isPowerOf2())
+    return false;
+  SDValue V = Cond.getOperand(0);
+  if (V.getOpcode() == ISD::SRL && V.hasOneUse()) {
+    auto *Amount = dyn_cast<ConstantSDNode>(V.getOperand(1));
+    if (!Amount || Amount->getAPIntValue().uge(6))
+      return false;
+    Shift = Amount->getZExtValue();
+    V = V.getOperand(0);
+  }
+  unsigned Bit = Mask->getAPIntValue().logBase2() + Shift;
+  if (V.getOpcode() != ISD::INTRINSIC_WO_CHAIN || !V.hasOneUse() || Bit > 5)
+    return false;
+  switch (V.getConstantOperandVal(0)) {
+  default:
+    return false;
+  case Intrinsic::mips_vfpu_vcmp_s:
+  case Intrinsic::mips_vfpu_vcmp_p:
+  case Intrinsic::mips_vfpu_vcmp_t:
+  case Intrinsic::mips_vfpu_vcmp_q:
+    break;
+  }
+  A = V.getOperand(2);
+  B = V.getOperand(3);
+  Condition = DAG.getTargetConstant((V.getConstantOperandVal(1) & 15) | Bit << 4,
+                                    SDLoc(V), MVT::i32);
+  return true;
+}
+
 /// What depends on a comparison between numbers that are in the VFPU
 SDValue MipsSETargetLowering::lowerVFPUCompare(SDValue Op,
                                                SelectionDAG &DAG) const {
@@ -894,7 +940,8 @@ SDValue MipsSETargetLowering::lowerVFPUCompare(SDValue Op,
   default:
     return SDValue();
   case ISD::BRCOND:
-    if (!getComparison(Op.getOperand(1), Subtarget, DAG, false, A, B, Condition,
+    if (!getComparedBit(Op.getOperand(1), DAG, A, B, Condition, Opposite) &&
+        !getComparison(Op.getOperand(1), Subtarget, DAG, false, A, B, Condition,
                        Opposite))
       return SDValue();
     return DAG.getNode(Opposite ? MipsISD::VBRF : MipsISD::VBRT, DL, MVT::Other,
