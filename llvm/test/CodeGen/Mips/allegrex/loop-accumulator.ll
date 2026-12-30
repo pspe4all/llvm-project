@@ -181,14 +181,14 @@ define void @every_sum(ptr %p, ptr %q, i32 %n, ptr %r) #1 {
 ; CHECK-NEXT:    lw $1, 0($4)
 ; CHECK-NEXT:    lw $3, 0($5)
 ; CHECK-NEXT:    addiu $5, $5, 4
-; CHECK-NEXT:    madd $3, $1
-; CHECK-NEXT:    mfhi $1
-; CHECK-NEXT:    sw $1, 4($7)
-; CHECK-NEXT:    mflo $1
-; CHECK-NEXT:    sw $1, 0($7)
-; CHECK-NEXT:    addiu $7, $7, 8
-; CHECK-NEXT:    bne $7, $2, $BB3_2
 ; CHECK-NEXT:    addiu $4, $4, 4
+; CHECK-NEXT:    madd $3, $1
+; CHECK-NEXT:    addiu $7, $7, 8
+; CHECK-NEXT:    mfhi $1
+; CHECK-NEXT:    sw $1, -4($7)
+; CHECK-NEXT:    mflo $1
+; CHECK-NEXT:    bne $7, $2, $BB3_2
+; CHECK-NEXT:    sw $1, -8($7)
 ; CHECK-NEXT:  $BB3_3: # %for.cond.cleanup
 ; CHECK-NEXT:    jr $ra
 ; CHECK-NEXT:    nop

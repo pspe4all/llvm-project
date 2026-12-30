@@ -8,14 +8,14 @@ define float @polynomial(float %a, float %b, float %x) {
 ; CHECK:       # %bb.0:
 ; CHECK-NEXT:    mfc1 $1, $f14
 ; CHECK-NEXT:    mtv $1, S000
-; CHECK-NEXT:    mfc1 $1, $f12
-; CHECK-NEXT:    mtv $1, S001
 ; CHECK-NEXT:    mfc1 $1, $f13
-; CHECK-NEXT:    vmul.s S000, S001, S000
 ; CHECK-NEXT:    mtv $1, S001
+; CHECK-NEXT:    mfc1 $1, $f12
+; CHECK-NEXT:    mtv $1, S002
+; CHECK-NEXT:    vmul.s S000, S002, S000
+; CHECK-NEXT:    vfim.s S002, 3
 ; CHECK-NEXT:    vadd.s S000, S000, S001
-; CHECK-NEXT:    vfim.s S001, 3
-; CHECK-NEXT:    vdiv.s S000, S000, S001
+; CHECK-NEXT:    vdiv.s S000, S000, S002
 ; CHECK-NEXT:    mfv $1, S000
 ; CHECK-NEXT:    jr $ra
 ; CHECK-NEXT:    mtc1 $1, $f0
