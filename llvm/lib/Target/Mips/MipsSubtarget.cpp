@@ -231,6 +231,39 @@ bool MipsSubtarget::isPositionIndependent() const {
 /// This overrides the PostRAScheduler bit in the SchedModel for any CPU.
 bool MipsSubtarget::enablePostRAScheduler() const { return true; }
 
+/// Whether MI calculates in the FPU or the VFPU.
+static bool isFloatCalculation(const MachineInstr &MI,
+                               const TargetRegisterInfo &TRI) {
+  if (MI.isCopyLike() || MI.isRegSequence() || MI.isImplicitDef() ||
+      MI.mayLoadOrStore() || MI.isInlineAsm())
+    return false;
+  const MachineRegisterInfo &MRI = MI.getMF()->getRegInfo();
+  return any_of(MI.defs(), [&](const MachineOperand &MO) {
+    if (!MO.isReg() || !MO.getReg().isVirtual())
+      return false;
+    const TargetRegisterClass *RC = MRI.getRegClass(MO.getReg());
+    return !Mips::GPR32RegClass.hasSubClassEq(RC) &&
+           !Mips::ACC64RegClass.hasSubClassEq(RC);
+  });
+}
+
+void MipsSubtarget::overrideSchedPolicy(MachineSchedPolicy &Policy,
+                                        const SchedRegion &Region) const {
+  if (!isAllegrex())
+    return;
+  // There is one hi and lo, and few matrices, also in a small block.
+  Policy.ShouldTrackPressure = true;
+  // From the top, an instruction that would wait is not a candidate, so the
+  // independent ones go in between. The rest saves registers instead.
+  if (any_of(make_range(Region.RegionBegin, Region.RegionEnd),
+             [&](const MachineInstr &MI) {
+               return isFloatCalculation(MI, *getRegisterInfo());
+             })) {
+    Policy.OnlyTopDown = true;
+    Policy.OnlyBottomUp = false;
+  }
+}
+
 void MipsSubtarget::getCriticalPathRCs(RegClassVector &CriticalPathRCs) const {
   CriticalPathRCs.clear();
   CriticalPathRCs.push_back(isGP64bit() ? &Mips::GPR64RegClass

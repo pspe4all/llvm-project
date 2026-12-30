@@ -1,0 +1,58 @@
+# RUN: llc -mtriple=mipsallegrexel-sony-psp -mattr=+vfpu -run-pass=mips-fill-stalls -verify-machineinstrs -o - %s | FileCheck %s
+
+# The addition goes up to the place where the store would wait, past the loads
+# and stores that only use the register as a base.
+---
+name: hoist
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $r4, $c000_q
+    ; CHECK-LABEL: name: hoist
+    ; CHECK: PseudoVDOT_Q
+    ; CHECK-NEXT: $r4 = ADDiu killed $r4, 16
+    ; CHECK-NEXT: PseudoVSCL_Q
+    ; CHECK-NEXT: SV_Q killed $c010_q, $r4, -8
+    ; CHECK-NEXT: PseudoReturn
+    $s020 = PseudoVDOT_Q $c000_q, $c000_q, 228, 228, 0
+    $c010_q = PseudoVSCL_Q killed $c000_q, killed $s020, 228, 0
+    SV_Q killed $c010_q, $r4, 8
+    $r4 = ADDiu killed $r4, 16
+    PseudoReturn undef $r31, implicit $r4
+...
+# The register is stored too: the addition stays.
+---
+name: stored
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $r4, $c000_q
+    ; CHECK-LABEL: name: stored
+    ; CHECK: SV_S
+    ; CHECK-NEXT: SW $r4, $r4, 4
+    ; CHECK-NEXT: ADDiu
+    $s020 = PseudoVDOT_Q $c000_q, killed $c000_q, 228, 228, 0
+    SV_S killed $s020, $r4, 0
+    SW $r4, $r4, 4
+    $r4 = ADDiu killed $r4, 16
+    PseudoReturn undef $r31, implicit $r4
+...
+# The offsets do not fit, or are not a multiple of four for the VFPU.
+---
+name: offsets
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $r4, $r5, $c000_q
+    ; CHECK-LABEL: name: offsets
+    ; CHECK: SV_S $s020, $r4, -32768
+    ; CHECK-NEXT: SV_S killed $s020, $r5, 0
+    ; CHECK-NEXT: ADDiu
+    ; CHECK-NEXT: ADDiu
+    $s020 = PseudoVDOT_Q $c000_q, killed $c000_q, 228, 228, 0
+    SV_S $s020, $r4, -32768
+    SV_S killed $s020, $r5, 0
+    $r4 = ADDiu killed $r4, 16
+    $r5 = ADDiu killed $r5, 2
+    PseudoReturn undef $r31, implicit $r4, implicit $r5
+...

@@ -69,6 +69,7 @@ extern "C" LLVM_ABI LLVM_EXTERNAL_VISIBILITY void LLVMInitializeMipsTarget() {
   initializeMipsMulMulBugFixLegacyPass(*PR);
   initializeMipsDAGToDAGISelLegacyPass(*PR);
   initializeMipsLoopAccumulatorPass(*PR);
+  initializeMipsFillStallsPass(*PR);
   initializeMipsVFPUFloatsPass(*PR);
   initializeMipsVFPUMatricesPass(*PR);
   initializeMipsVFPUFoldPrefixesPass(*PR);
@@ -343,6 +344,9 @@ MachineFunctionInfo *MipsTargetMachine::createMachineFunctionInfo(
 // Implemented by targets that want to run passes immediately before
 // machine code is emitted.
 void MipsPassConfig::addPreEmitPass() {
+  if (getOptLevel() != CodeGenOptLevel::None)
+    addPass(createMipsFillStallsPass());
+
   // Expand pseudo instructions that are sensitive to register allocation.
   addPass(createMipsExpandPseudoLegacyPass());
   addPass(createMipsVFPUExpandPass());

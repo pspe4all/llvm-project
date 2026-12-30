@@ -1928,6 +1928,18 @@ void Clang::AddMIPSTargetArgs(const ArgList &Args,
   CmdArgs.push_back("-target-abi");
   CmdArgs.push_back(ABIName.data());
 
+  // The back end only unrolls a loop whole by default. The Allegrex waits for
+  // the VFPU and the FPU, so an explicit -funroll-loops also makes several
+  // turns of a longer one, or of one with an unknown number of turns.
+  if (CPUName == "allegrex")
+    if (const Arg *A = Args.getLastArg(options::OPT_funroll_loops,
+                                       options::OPT_fno_unroll_loops);
+        A && A->getOption().matches(options::OPT_funroll_loops))
+      for (const char *Option : {"-unroll-runtime", "-unroll-allow-partial"}) {
+        CmdArgs.push_back("-mllvm");
+        CmdArgs.push_back(Option);
+      }
+
   mips::FloatABI ABI = mips::getMipsFloatABI(D, Args, Triple);
   if (ABI == mips::FloatABI::Soft) {
     // Floating point operations and argument passing are soft.

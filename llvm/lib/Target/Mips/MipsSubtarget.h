@@ -283,11 +283,7 @@ public:
   // The Allegrex waits for its results, those of the VFPU above all.
   bool enableMachineScheduler() const override { return isAllegrex(); }
   void overrideSchedPolicy(MachineSchedPolicy &Policy,
-                           const SchedRegion &Region) const override {
-    // There is one hi and lo, and few matrices, also in a small block.
-    if (isAllegrex())
-      Policy.ShouldTrackPressure = true;
-  }
+                           const SchedRegion &Region) const override;
   void getCriticalPathRCs(RegClassVector &CriticalPathRCs) const override;
   CodeGenOptLevel getOptLevelToEnablePostRAScheduler() const override;
   void mirFileLoaded(MachineFunction &MF) const override;

@@ -100,11 +100,11 @@ define <4 x float> @constants(<4 x float> %a) {
 ; CHECK-LABEL: constants:
 ; CHECK:       # %bb.0:
 ; CHECK-NEXT:    lui $1, %hi($CPI6_0)
+; CHECK-NEXT:    vone.q C020
 ; CHECK-NEXT:    lv.q C010, %lo($CPI6_0)($1)
 ; CHECK-NEXT:    vmul.q C000, C000, C010
-; CHECK-NEXT:    vone.q C010
 ; CHECK-NEXT:    jr $ra
-; CHECK-NEXT:    vadd.q C000, C000, C010
+; CHECK-NEXT:    vadd.q C000, C000, C020
   %x = fmul <4 x float> %a, <float 1.5, float 2.25, float -3.125, float 100.0>
   %y = fadd <4 x float> %x, splat (float 1.0)
   ret <4 x float> %y
@@ -187,11 +187,11 @@ define <3 x float> @divide_splat(<3 x float> %a, float %s) {
 ; CHECK-LABEL: divide_splat:
 ; CHECK:       # %bb.0:
 ; CHECK-NEXT:    mfc1 $1, $f12
-; CHECK-NEXT:    mtv $1, S010
-; CHECK-NEXT:    vdiv.s S002, S002, S010
-; CHECK-NEXT:    vdiv.s S001, S001, S010
+; CHECK-NEXT:    mtv $1, S003
+; CHECK-NEXT:    vdiv.s S002, S002, S003
+; CHECK-NEXT:    vdiv.s S001, S001, S003
 ; CHECK-NEXT:    jr $ra
-; CHECK-NEXT:    vdiv.s S000, S000, S010
+; CHECK-NEXT:    vdiv.s S000, S000, S003
   %i = insertelement <3 x float> poison, float %s, i32 0
   %v = shufflevector <3 x float> %i, <3 x float> poison, <3 x i32> zeroinitializer
   %r = fdiv <3 x float> %a, %v
