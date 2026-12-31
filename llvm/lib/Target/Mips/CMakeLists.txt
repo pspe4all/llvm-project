@@ -38,6 +38,7 @@ add_llvm_target(MipsCodeGen
   Mips16ISelLowering.cpp
   Mips16RegisterInfo.cpp
   MipsAnalyzeImmediate.cpp
+  MipsAllegrexHazardRecognizer.cpp
   MipsAsmPrinter.cpp
   MipsCallLowering.cpp
   MipsCodeGenPassBuilder.cpp
