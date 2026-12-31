@@ -110,6 +110,16 @@ static unsigned onlyLanes(unsigned Prefix, unsigned Lanes) {
   return Prefix;
 }
 
+unsigned llvm::countMipsVFPUPrefixes(const MachineInstr &MI) {
+  const auto &STI = MI.getMF()->getSubtarget<MipsSubtarget>();
+  PrefixOperands P = getPrefixOperands(MI, *STI.getRegisterInfo());
+  auto Changes = [&](unsigned Operand) {
+    return Operand && changesSource(MI.getOperand(Operand).getImm(), P.Lanes);
+  };
+  return Changes(P.S) + Changes(P.T) +
+         (P.D && MI.getOperand(P.D).getImm() != MipsVFPU::NoTargetPrefix);
+}
+
 /// What is the same as reading with Inner, then with Outer
 static unsigned compose(unsigned Inner, unsigned Outer) {
   unsigned Result = 0;

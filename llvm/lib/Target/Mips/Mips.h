@@ -187,6 +187,9 @@ FunctionPass *createMipsVFPUMatricesPass();
 FunctionPass *createMipsVFPUFoldPrefixesPass();
 FunctionPass *createMipsVFPUExpandPass();
 
+/// How many vpfxs, vpfxt and vpfxd a VFPU pseudo needs before it.
+unsigned countMipsVFPUPrefixes(const MachineInstr &MI);
+
 InstructionSelector *
 createMipsInstructionSelector(const MipsTargetMachine &, const MipsSubtarget &,
                               const MipsRegisterBankInfo &);
