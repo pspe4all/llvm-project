@@ -120,8 +120,8 @@ class AllegrexVFPUWrite<int throughput, int latency>
 
 def AllegrexWriteVMove : AllegrexVFPUWrite<1, 3>;
 def : InstRW<[AllegrexWriteVMove],
-             (instregex "^(Pseudo)?V(MOV|SAT0|SAT1|CMP|ABS|NEG|ZERO|ONE|"
-                        "CST)_[SPTQ]$",
+             (instregex "^(Pseudo)?V(MOV|SAT0|SAT1|ABS|NEG|ZERO|ONE|"
+                        "CST)_[SPTQ]$", "^VCMP_[SPTQ]$",
                         "^PseudoVMOVM_[SPTQ]$", "^VU?[SC]2I_[SP]$",
                         "^VI2U?[SC]_[PQ]$", "^VT(4444|5551|5650)_Q$",
                         "^VIDT_[SPTQ]$", "^VRNDS_S$", "^VM[TF]VC$",
@@ -131,7 +131,6 @@ def AllegrexWriteVAdd : AllegrexVFPUWrite<1, 5>;
 def : InstRW<[AllegrexWriteVAdd],
              (instregex "^(Pseudo)?V(ADD|SUB|MUL|SCL|OCP|CMOVT|CMOVF|MIN|"
                         "MAX|SGN|SGE|SLT|SCMP)_[SPTQ]$",
-                        "^PseudoVSELC[CS]_[SPTQ]$",
                         "^VF2I[NZUD]_[SPTQ]$", "^VI2F_[SPTQ]$",
                         "^V[FI]IM_S$", "^VSOCP_[SP]$", "^VBFY[12]_[PQ]$",
                         "^VSRT[1234]_Q$", "^VF2H_[PQ]$", "^VH2F_[SP]$",
@@ -223,6 +222,38 @@ def AllegrexWriteVToCPU : SchedWriteRes<[AllegrexIssue]> {
   let Latency = 8;
   let ReleaseAtCycles = [6];
 }
+// The pseudos that become several instructions once the order is chosen
+class AllegrexVLoads<int count>
+    : SchedWriteRes<[AllegrexIssue, AllegrexVFPU, AllegrexMem]> {
+  let Latency = !add(count, 2);
+  let ReleaseAtCycles = [count, count, count];
+}
+class AllegrexVStores<int count>
+    : SchedWriteRes<[AllegrexIssue, AllegrexMem]> {
+  let ReleaseAtCycles = [!sub(!mul(count, 7), 2), !mul(count, 7)];
+}
+foreach count = [2, 3, 4, 9, 16] in {
+  def AllegrexWriteVLoad#count : AllegrexVLoads<count>;
+  def AllegrexWriteVStore#count : AllegrexVStores<count>;
+}
+foreach part = [["P", "2"], ["T", "3"], ["QU", "4"], ["M2", "4"], ["M3", "9"],
+                ["M4", "4"], ["M4U", "16"]] in {
+  def : InstRW<[!cast<SchedWrite>("AllegrexWriteVLoad"#part[1])],
+               (instregex "^PseudoLV_"#part[0]#"$")>;
+  def : InstRW<[!cast<SchedWrite>("AllegrexWriteVStore"#part[1])],
+               (instregex "^PseudoSV_"#part[0]#"$")>;
+}
+// vcmp and vcmov
+def AllegrexWriteVSelect : AllegrexVFPUWrite<2, 6> {
+  let ReleaseAtCycles = [2, 2];
+}
+def : InstRW<[AllegrexWriteVSelect], (instregex "^PseudoVSELC[CS]_[SPTQ]$")>;
+// vcmp, vnop and mfvc
+def AllegrexWriteVCmpToCPU : SchedWriteRes<[AllegrexIssue]> {
+  let Latency = 10;
+  let ReleaseAtCycles = [8];
+}
+def : InstRW<[AllegrexWriteVCmpToCPU], (instregex "^PseudoVCMP_[SPTQ]$")>;
 def : InstRW<[AllegrexWriteVStore], (instregex "^SV_[SQ]$", "^SV[LR]_Q$",
                                                "^SV_Q_WB$")>;
 def : InstRW<[AllegrexWriteVToCPU], (instregex "^MFVC?$")>;
