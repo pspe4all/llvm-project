@@ -167,6 +167,13 @@ def MipsVSelCC : SDNode<"MipsISD::VSELCC",
                         SDTypeProfile<1, 5, [SDTCisSameAs<1, 2>, SDTCisVT<3, i32>,
                                              SDTCisSameAs<0, 4>,
                                              SDTCisSameAs<0, 5>]>>;
+// The same, but one result of vcmp decides for the whole vector. Its number is
+// in bits 4 to 6 of the condition, as for the branches below.
+def MipsVSelBit : SDNode<"MipsISD::VSELBIT",
+                         SDTypeProfile<1, 5, [SDTCisVec<1>, SDTCisSameAs<1, 2>,
+                                              SDTCisVT<3, i32>,
+                                              SDTCisSameAs<0, 4>,
+                                              SDTCisSameAs<0, 5>]>>;
 
 // Branches when a result of vcmp is true, or when it is not. The number that
 // follows what is compared has the condition, then which result in bits 4 to 6:
@@ -231,6 +238,17 @@ foreach z = TPTQ in
       : VFPUPseudo<(outs z.RC:$vd),
                    (ins VFPR_S:$vs, VFPR_S:$vt, i32imm:$cond, z.RC:$t,
                         z.RC:$f)>;
+// The same when one result of vcmp decides for all the numbers. The first letter
+// is the size of what is compared.
+let Constraints = "$vd = $f", Defs = [VFPU_CC] in
+foreach c = TSPTQ in
+  foreach z = TSPTQ in
+    def PseudoVSELB_#!toupper(c.Suffix)#_#!toupper(z.Suffix)
+        : VFPUPseudo<(outs z.RC:$vd),
+                     (ins c.RC:$vs, c.RC:$vt, i32imm:$cond, z.RC:$t, z.RC:$f),
+                     [(set z.VT:$vd, (MipsVSelBit c.VT:$vs, c.VT:$vt,
+                                                  timm:$cond, z.VT:$t,
+                                                  z.VT:$f))]>;
 // Without vcmovt, for a general register
 let usesCustomInserter = 1 in
 def PseudoSELECT_VCC
@@ -305,6 +323,13 @@ foreach z = TPTQ in {
   def : Pat<(z.IVT (select (i32 GPR32:$c), z.IVT:$t, z.IVT:$f)),
             (!cast<Instruction>("PseudoSELECT_V"#N) $c, $t, $f)>;
 }
+foreach c = TSPTQ in
+  foreach z = TPTQ in
+    def : Pat<(z.IVT (MipsVSelBit c.VT:$a, c.VT:$b, timm:$c, z.IVT:$t,
+                                  z.IVT:$f)),
+              (!cast<Instruction>("PseudoVSELB_"#!toupper(c.Suffix)#"_"
+                                  #!toupper(z.Suffix))
+                   $a, $b, timm:$c, $t, $f)>;
 def : Pat<(v1f32 (MipsVSelCC v1f32:$a, v1f32:$b, timm:$c, v1f32:$t, v1f32:$f)),
           (PseudoVSELCC_S $a, $b, timm:$c, $t, $f)>;
 def : Pat<(v16i32 (select (i32 GPR32:$c), v16i32:$t, v16i32:$f)),
