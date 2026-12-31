@@ -930,6 +930,38 @@ static bool getComparedBit(SDValue Cond, SelectionDAG &DAG, SDValue &A,
   return true;
 }
 
+/// Divisions and square roots, which the VFPU does one number at a time. When
+/// only a select needs one, a branch can go around it.
+static bool isWorthABranch(SDValue V, unsigned Depth = 0) {
+  if (Depth == 4 || !V.hasOneUse())
+    return false;
+  auto InOperands = [&] {
+    return any_of(V->op_values(), [&](SDValue Op) {
+      return isWorthABranch(Op, Depth + 1);
+    });
+  };
+  // Where the lowering of a division puts its parts together
+  if (V.isMachineOpcode())
+    return V.getMachineOpcode() == TargetOpcode::REG_SEQUENCE && InOperands();
+  switch (V.getOpcode()) {
+  default:
+    return false;
+  case ISD::FDIV:
+  case ISD::FSQRT:
+    return true;
+  case ISD::BITCAST:
+  case ISD::BUILD_VECTOR:
+  case ISD::FABS:
+  case ISD::FADD:
+  case ISD::FMUL:
+  case ISD::FNEG:
+  case ISD::FSUB:
+  case ISD::INSERT_VECTOR_ELT:
+  case MipsISD::VSCALE:
+    return InOperands();
+  }
+}
+
 /// What depends on a comparison between numbers that are in the VFPU
 SDValue MipsSETargetLowering::lowerVFPUCompare(SDValue Op,
                                                SelectionDAG &DAG) const {
@@ -1340,18 +1372,22 @@ SDValue MipsSETargetLowering::performVFPUCombine(SDNode *N,
       return SDValue();
     SDValue A, B, Condition;
     bool Opposite;
-    if (!getComparison(N->getOperand(0), Subtarget, DAG, true, A, B, Condition,
-                       Opposite))
+    unsigned Opcode = MipsISD::VSELCC;
+    if (!isWorthABranch(N->getOperand(1)) &&
+        !isWorthABranch(N->getOperand(2)) &&
+        getComparedBit(N->getOperand(0), DAG, A, B, Condition, Opposite))
+      Opcode = MipsISD::VSELBIT;
+    else if (!getComparison(N->getOperand(0), Subtarget, DAG, true, A, B,
+                            Condition, Opposite))
       return SDValue();
     SDValue T = N->getOperand(1), F = N->getOperand(2);
     if (Opposite)
       std::swap(T, F);
     if (!IsFloat)
-      return DAG.getNode(MipsISD::VSELCC, DL, VT, A, B, Condition, T, F);
+      return DAG.getNode(Opcode, DL, VT, A, B, Condition, T, F);
     return fromVFPU(DAG, DL,
-                    DAG.getNode(MipsISD::VSELCC, DL, MVT::v1f32, A, B,
-                                Condition, toVFPU(DAG, DL, T),
-                                toVFPU(DAG, DL, F)),
+                    DAG.getNode(Opcode, DL, MVT::v1f32, A, B, Condition,
+                                toVFPU(DAG, DL, T), toVFPU(DAG, DL, F)),
                     VT);
   }
 

@@ -278,7 +278,8 @@ foreach part = [["P", "2"], ["T", "3"], ["QU", "4"], ["M2", "4"], ["M3", "9"],
 def AllegrexWriteVSelect : AllegrexVFPUWrite<2, 6> {
   let ReleaseAtCycles = [2, 2];
 }
-def : InstRW<[AllegrexWriteVSelect], (instregex "^PseudoVSELC[CS]_[SPTQ]$")>;
+def : InstRW<[AllegrexWriteVSelect], (instregex "^PseudoVSELC[CS]_[SPTQ]$",
+                                             "^PseudoVSELB_[SPTQ]_[SPTQ]$")>;
 // vcmp, vnop and mfvc
 def AllegrexWriteVCmpToCPU : SchedWriteRes<[AllegrexIssue]> {
   let Latency = 10;

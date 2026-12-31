@@ -567,6 +567,28 @@ bool MipsVFPUExpand::expand(MachineInstr &MI) {
     return true;
   }
 
+  VFPU_ALL(PseudoVSELB_S):
+  VFPU_ALL(PseudoVSELB_P):
+  VFPU_ALL(PseudoVSELB_T):
+  VFPU_ALL(PseudoVSELB_Q): {
+    unsigned Compare = BySize(VCMP_S, VCMP_P, VCMP_T, VCMP_Q);
+    const unsigned Moves[] = {VCMOVT_S, VCMOVT_P, VCMOVT_T, VCMOVT_Q};
+    unsigned Move = Moves[lanesOf(RI->getRegClass(
+                              MI.getDesc().operands()[0].RegClass)) - 1];
+    // The condition, then the result that decides. What is compared may be in
+    // the registers of the two values, so it is not killed here.
+    unsigned Condition = MI.getOperand(3).getImm();
+    BuildMI(MBB, MI, DL, TII->get(Compare))
+        .addImm(Condition & 15)
+        .addReg(MI.getOperand(1).getReg())
+        .addReg(MI.getOperand(2).getReg());
+    BuildMI(MBB, MI, DL, TII->get(Move), MI.getOperand(0).getReg())
+        .add(MI.getOperand(5))
+        .add(MI.getOperand(4))
+        .addImm(Condition >> 4);
+    return true;
+  }
+
   case PseudoVBRT:
   case PseudoVBRF:
   VFPU_MORE(PseudoVBRT):
