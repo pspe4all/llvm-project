@@ -124,6 +124,7 @@ def : InstRW<[AllegrexWriteVMove],
                         "CST)_[SPTQ]$",
                         "^PseudoVMOVM_[SPTQ]$", "^VU?[SC]2I_[SP]$",
                         "^VI2U?[SC]_[PQ]$", "^VT(4444|5551|5650)_Q$",
+                        "^VIDT_[SPTQ]$", "^VRNDS_S$", "^VM[TF]VC$",
                         "^PseudoVBR[TF](_[PTQ])?$")>;
 
 def AllegrexWriteVAdd : AllegrexVFPUWrite<1, 5>;
@@ -204,12 +205,16 @@ def : InstRW<[AllegrexWriteVMMulT], (instregex "^(Pseudo)?VMMUL_T$")>;
 def : InstRW<[AllegrexWriteVMMulQ], (instregex "^(Pseudo)?VMMUL_Q$")>;
 
 def AllegrexWriteVFromCPU : AllegrexVFPUWrite<1, 3>;
-def : InstRW<[AllegrexWriteVFromCPU], (instregex "^MTV$")>;
+def : InstRW<[AllegrexWriteVFromCPU], (instregex "^MTVC?$")>;
 def AllegrexWriteVLoad
     : SchedWriteRes<[AllegrexIssue, AllegrexVFPU, AllegrexMem]> {
   let Latency = 3;
 }
-def : InstRW<[AllegrexWriteVLoad], (instregex "^LV_[SQ]$")>;
+def : InstRW<[AllegrexWriteVLoad], (instregex "^LV_[SQ]$", "^LV[LR]_Q$")>;
+def AllegrexWriteVSync : AllegrexVFPUWrite<4, 4>;
+def AllegrexWriteVFlush : AllegrexVFPUWrite<5, 5>;
+def : InstRW<[AllegrexWriteVSync], (instrs VSYNC)>;
+def : InstRW<[AllegrexWriteVFlush], (instrs VFLUSH)>;
 // The processor waits for these.
 def AllegrexWriteVStore : SchedWriteRes<[AllegrexIssue, AllegrexMem]> {
   let ReleaseAtCycles = [5, 7];
@@ -218,7 +223,8 @@ def AllegrexWriteVToCPU : SchedWriteRes<[AllegrexIssue]> {
   let Latency = 8;
   let ReleaseAtCycles = [6];
 }
-def : InstRW<[AllegrexWriteVStore], (instregex "^SV_[SQ]$", "^SV[LR]_Q$")>;
-def : InstRW<[AllegrexWriteVToCPU], (instregex "^MFV$")>;
+def : InstRW<[AllegrexWriteVStore], (instregex "^SV_[SQ]$", "^SV[LR]_Q$",
+                                               "^SV_Q_WB$")>;
+def : InstRW<[AllegrexWriteVToCPU], (instregex "^MFVC?$")>;
 
 }
