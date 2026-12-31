@@ -134,11 +134,11 @@ def : InstRW<[AllegrexWriteVAdd],
                         "^VF2I[NZUD]_[SPTQ]$", "^VI2F_[SPTQ]$",
                         "^V[FI]IM_S$", "^VSOCP_[SP]$", "^VBFY[12]_[PQ]$",
                         "^VSRT[1234]_Q$", "^VF2H_[PQ]$", "^VH2F_[SP]$",
-                        "^VLGB_S$", "^VSB[NZ]_S$", "^VWBN_S$")>;
+                        "^VLGB_S$", "^VSB[NZ]_S$", "^VWBN_S$", "^VCRS_T$")>;
 
 def AllegrexWriteVDot : AllegrexVFPUWrite<1, 7>;
 def : InstRW<[AllegrexWriteVDot],
-             (instregex "^(Pseudo)?V(DOT|HDP|FAD|AVG)_[PTQ]$", "^VCRS_T$",
+             (instregex "^(Pseudo)?V(DOT|HDP|FAD|AVG)_[PTQ]$",
                         "^VDET_P$",
                         "^(Pseudo)?V(RCP|RSQ|SIN|COS|EXP2|LOG2|SQRT|ASIN|"
                         "NRCP|NSIN|REXP2)_S$")>;
