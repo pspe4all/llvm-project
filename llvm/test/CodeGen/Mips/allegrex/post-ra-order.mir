@@ -1,0 +1,44 @@
+# RUN: llc -mtriple=mipsallegrexel-sony-psp -mattr=+vfpu -run-pass=post-RA-sched -verify-machineinstrs -o - %s | FileCheck %s
+
+# The VFPU writes its results in order: just after vdot, a vmov would wait, and
+# what follows with it. The rest goes first.
+---
+name: short_after_long
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $a0, $a1, $c000_q, $c010_q
+    ; CHECK-LABEL: name: short_after_long
+    ; CHECK: VDOT_Q
+    ; CHECK-NEXT: ADDu
+    ; CHECK-NEXT: VMOV_Q
+    $s020 = VDOT_Q $c000_q, $c000_q
+    $c100_q = VMOV_Q killed $c010_q
+    $v0 = ADDu killed $a0, killed $a1
+    PseudoReturn undef $ra, implicit $v0, implicit $s020, implicit $c100_q
+...
+# One instruction in each cycle: the additions are in the wait of vdot, and vscl
+# does not come after more of them than it needs.
+---
+name: one_for_each_cycle
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $a0, $a1, $c000_q, $c010_q
+    ; CHECK-LABEL: name: one_for_each_cycle
+    ; CHECK: VDOT_Q
+    ; CHECK-COUNT-6: ADDu
+    ; CHECK-NEXT: VSCL_Q
+    ; CHECK-COUNT-2: ADDu
+    $s020 = VDOT_Q $c000_q, killed $c000_q
+    $c100_q = VSCL_Q killed $c010_q, killed $s020
+    $v0 = ADDu $a0, $a1
+    $v1 = ADDu $a0, $a1
+    $t0 = ADDu $a0, $a1
+    $t1 = ADDu $a0, $a1
+    $t2 = ADDu $a0, $a1
+    $t3 = ADDu $a0, $a1
+    $t4 = ADDu $a0, $a1
+    $t5 = ADDu killed $a0, killed $a1
+    PseudoReturn undef $ra, implicit $c100_q, implicit $v0, implicit $v1, implicit $t0, implicit $t1, implicit $t2, implicit $t3, implicit $t4, implicit $t5
+...

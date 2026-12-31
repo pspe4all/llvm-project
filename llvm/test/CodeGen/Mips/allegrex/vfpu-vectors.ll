@@ -100,8 +100,8 @@ define <4 x float> @constants(<4 x float> %a) {
 ; CHECK-LABEL: constants:
 ; CHECK:       # %bb.0:
 ; CHECK-NEXT:    lui $1, %hi($CPI6_0)
-; CHECK-NEXT:    vone.q C020
 ; CHECK-NEXT:    lv.q C010, %lo($CPI6_0)($1)
+; CHECK-NEXT:    vone.q C020
 ; CHECK-NEXT:    vmul.q C000, C000, C010
 ; CHECK-NEXT:    jr $ra
 ; CHECK-NEXT:    vadd.q C000, C000, C020

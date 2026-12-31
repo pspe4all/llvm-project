@@ -122,8 +122,8 @@ define <4 x float> @assembly(<4 x float> %a, float %s) {
 ; CHECK-EMPTY:
 ; CHECK-NEXT:    .set pop
 ; CHECK-NEXT:    #NO_APP
-; CHECK-NEXT:    vmov.q C000, C010
 ; CHECK-NEXT:    lv.q C730, 0($sp) # 16-byte Folded Reload
+; CHECK-NEXT:    vmov.q C000, C010
 ; CHECK-NEXT:    jr $ra
 ; CHECK-NEXT:    addiu $sp, $sp, 16
   %r = call <4 x float> asm "vscl.q $0, $1, $2", "=&C,C,C,~{S733}"(<4 x float> %a, float %s)

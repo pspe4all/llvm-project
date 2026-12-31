@@ -13,13 +13,13 @@ define void @inverse(ptr %r, ptr %a) {
 ; CHECK-NEXT:    lv.q C000, 0($5)
 ; CHECK-NEXT:    lv.q C010, 16($5)
 ; CHECK-NEXT:    lv.q C020, 32($5)
-; CHECK-NEXT:    vtfm3.t C110, M000, C100
 ; CHECK-NEXT:    vpfxs [0,0,0,w]
 ; CHECK-NEXT:    vmov.q C030, C100
+; CHECK-NEXT:    vtfm3.t C110, M000, C100
 ; CHECK-NEXT:    sv.q R000, 0($4)
+; CHECK-NEXT:    vneg.t C100, C110
 ; CHECK-NEXT:    sv.q R001, 16($4)
 ; CHECK-NEXT:    sv.q R002, 32($4)
-; CHECK-NEXT:    vneg.t C100, C110
 ; CHECK-NEXT:    jr $ra
 ; CHECK-NEXT:    sv.q C100, 48($4)
   %m = load <16 x float>, ptr %a, align 16

@@ -24,8 +24,8 @@ define i32 @cttz(i32 %a) {
 ; CHECK-NEXT:    addiu $1, $4, -1
 ; CHECK-NEXT:    not $2, $4
 ; CHECK-NEXT:    and $1, $2, $1
-; CHECK-NEXT:    addiu $2, $zero, 32
 ; CHECK-NEXT:    clz $1, $1
+; CHECK-NEXT:    addiu $2, $zero, 32
 ; CHECK-NEXT:    jr $ra
 ; CHECK-NEXT:    subu $2, $2, $1
   %r = call i32 @llvm.cttz.i32(i32 %a, i1 false)
