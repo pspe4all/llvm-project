@@ -930,25 +930,34 @@ static bool getComparedBit(SDValue Cond, SelectionDAG &DAG, SDValue &A,
   return true;
 }
 
-/// Divisions and square roots, which the VFPU does one number at a time. When
-/// only a select needs one, a branch can go around it.
-static bool isWorthABranch(SDValue V, unsigned Depth = 0) {
-  if (Depth == 4 || !V.hasOneUse())
-    return false;
+/// How many divisions a branch could go around when only a select needs them: the
+/// VFPU does one number at a time. A square root counts for two.
+static unsigned countDivisions(SDValue V, unsigned Depth = 0) {
+  // A vector with the same number everywhere uses it several times.
+  if (Depth == 6 || V->use_empty() ||
+      !all_equal(map_range(V->users(), [](SDNode *User) { return User; })))
+    return 0;
   auto InOperands = [&] {
-    return any_of(V->op_values(), [&](SDValue Op) {
-      return isWorthABranch(Op, Depth + 1);
-    });
+    unsigned Count = 0;
+    SmallPtrSet<SDNode *, 4> Seen;
+    for (SDValue Op : V->op_values())
+      if (Seen.insert(Op.getNode()).second)
+        Count += countDivisions(Op, Depth + 1);
+    return Count;
   };
   // Where the lowering of a division puts its parts together
   if (V.isMachineOpcode())
-    return V.getMachineOpcode() == TargetOpcode::REG_SEQUENCE && InOperands();
+    return V.getMachineOpcode() == TargetOpcode::REG_SEQUENCE ? InOperands()
+                                                              : 0;
+  EVT VT = V.getValueType();
+  unsigned Lanes = VT.isVector() ? VT.getVectorNumElements() : 1;
   switch (V.getOpcode()) {
   default:
-    return false;
+    return 0;
   case ISD::FDIV:
+    return Lanes + InOperands();
   case ISD::FSQRT:
-    return true;
+    return 2 * Lanes;
   case ISD::BITCAST:
   case ISD::BUILD_VECTOR:
   case ISD::FABS:
@@ -957,9 +966,28 @@ static bool isWorthABranch(SDValue V, unsigned Depth = 0) {
   case ISD::FNEG:
   case ISD::FSUB:
   case ISD::INSERT_VECTOR_ELT:
+  case ISD::SCALAR_TO_VECTOR:
+  case ISD::VECTOR_SHUFFLE:
   case MipsISD::VSCALE:
     return InOperands();
   }
+}
+
+/// The time of one division is hardly more than that of a branch.
+static bool isWorthABranch(SDValue V) { return countDivisions(V) > 1; }
+
+/// A comparison with zero, or almost: it is there to avoid a division by zero, so
+/// the quotient is nearly always the one that is chosen.
+static bool isNearZeroTest(SDValue Cond, SDValue Condition) {
+  unsigned C = cast<ConstantSDNode>(Condition)->getZExtValue() & 15;
+  if (C == MipsVFPU::EZ || C == MipsVFPU::NZ)
+    return true;
+  return Cond.getOpcode() == ISD::SETCC &&
+         any_of(Cond->op_values(), [](SDValue V) {
+           auto *Constant = dyn_cast<ConstantFPSDNode>(V);
+           return Constant &&
+                  abs(Constant->getValueAPF()).convertToDouble() < 0.00390625;
+         });
 }
 
 /// What depends on a comparison between numbers that are in the VFPU
@@ -1373,14 +1401,16 @@ SDValue MipsSETargetLowering::performVFPUCombine(SDNode *N,
     SDValue A, B, Condition;
     bool Opposite;
     unsigned Opcode = MipsISD::VSELCC;
-    if (!isWorthABranch(N->getOperand(1)) &&
-        !isWorthABranch(N->getOperand(2)) &&
-        getComparedBit(N->getOperand(0), DAG, A, B, Condition, Opposite))
+    SDValue Cond = N->getOperand(0);
+    if (getComparedBit(Cond, DAG, A, B, Condition, Opposite))
       Opcode = MipsISD::VSELBIT;
-    else if (!getComparison(N->getOperand(0), Subtarget, DAG, true, A, B,
-                            Condition, Opposite))
+    else if (!getComparison(Cond, Subtarget, DAG, true, A, B, Condition,
+                            Opposite))
       return SDValue();
     SDValue T = N->getOperand(1), F = N->getOperand(2);
+    if ((isWorthABranch(T) || isWorthABranch(F)) &&
+        !isNearZeroTest(Cond, Condition))
+      Opcode = MipsISD::VSELBR;
     if (Opposite)
       std::swap(T, F);
     if (!IsFloat)

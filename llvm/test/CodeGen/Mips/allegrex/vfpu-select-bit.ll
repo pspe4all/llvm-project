@@ -65,12 +65,59 @@ define <4 x float> @same(<4 x float> %a, <4 x float> %b) {
 define <4 x float> @division(<4 x float> %a, <4 x float> %b) {
 ; CHECK-LABEL: division:
 ; CHECK-NOT:     vcmovt
-; CHECK:         {{beqz|bnez}}
+; CHECK-NOT:     mfvc
+; CHECK:         vcmp.q LT,
+; CHECK-NEXT:    bv{{[tf]}} 4,
 ; CHECK:         vdiv.s
   %d = fdiv <4 x float> %a, %b
   %c = call i32 @llvm.mips.vfpu.vcmp.q(i32 2, <4 x float> %a, <4 x float> %b)
   %m = and i32 %c, 16
   %z = icmp ne i32 %m, 0
+  %r = select i1 %z, <4 x float> %d, <4 x float> %a
+  ret <4 x float> %r
+}
+
+; The same when two numbers are compared.
+define <4 x float> @division_numbers(<4 x float> %a, <4 x float> %b) {
+; CHECK-LABEL: division_numbers:
+; CHECK-NOT:     vcmovt
+; CHECK:         vcmp.s LT,
+; CHECK-NEXT:    bv{{[tf]}} 0,
+; CHECK:         vdiv.s
+  %d = fdiv <4 x float> %a, %b
+  %x = extractelement <4 x float> %a, i64 1
+  %y = extractelement <4 x float> %b, i64 1
+  %z = fcmp olt float %x, %y
+  %r = select i1 %z, <4 x float> %d, <4 x float> %a
+  ret <4 x float> %r
+}
+
+; One division takes hardly more time than a branch.
+define <4 x float> @one_division(<4 x float> %a, <4 x float> %b) {
+; CHECK-LABEL: one_division:
+; CHECK:         div.s
+; CHECK-NOT:     bv{{[tf]}}
+; CHECK:         vcmovt.q
+  %x = extractelement <4 x float> %a, i64 1
+  %y = extractelement <4 x float> %b, i64 1
+  %q = fdiv float %x, %y
+  %i = insertelement <4 x float> poison, float %q, i64 0
+  %s = shufflevector <4 x float> %i, <4 x float> poison, <4 x i32> zeroinitializer
+  %d = fmul <4 x float> %a, %s
+  %z = fcmp olt float %x, %y
+  %r = select i1 %z, <4 x float> %d, <4 x float> %a
+  ret <4 x float> %r
+}
+
+; Zero is compared to avoid a division by it: the quotient nearly always serves.
+define <4 x float> @not_zero(<4 x float> %a, <4 x float> %b) {
+; CHECK-LABEL: not_zero:
+; CHECK:         vdiv.s
+; CHECK-NOT:     bv{{[tf]}}
+; CHECK:         vcmovt.q
+  %d = fdiv <4 x float> %a, %b
+  %y = extractelement <4 x float> %b, i64 1
+  %z = fcmp ogt float %y, 0.0
   %r = select i1 %z, <4 x float> %d, <4 x float> %a
   ret <4 x float> %r
 }
