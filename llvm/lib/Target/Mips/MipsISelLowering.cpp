@@ -1849,6 +1849,26 @@ MipsTargetLowering::EmitInstrWithCustomInserter(MachineInstr &MI,
     return emitPseudoSELECT(MI, BB, false, Mips::BNE);
   case Mips::PseudoSELECT_VCC:
     return emitPseudoSELECT(MI, BB, false, Mips::PseudoVBRT);
+  case Mips::PseudoVSELBR_S_S:
+  case Mips::PseudoVSELBR_S_P:
+  case Mips::PseudoVSELBR_S_T:
+  case Mips::PseudoVSELBR_S_Q:
+    return emitPseudoSELECT(MI, BB, false, Mips::PseudoVBRT);
+  case Mips::PseudoVSELBR_P_S:
+  case Mips::PseudoVSELBR_P_P:
+  case Mips::PseudoVSELBR_P_T:
+  case Mips::PseudoVSELBR_P_Q:
+    return emitPseudoSELECT(MI, BB, false, Mips::PseudoVBRT_P);
+  case Mips::PseudoVSELBR_T_S:
+  case Mips::PseudoVSELBR_T_P:
+  case Mips::PseudoVSELBR_T_T:
+  case Mips::PseudoVSELBR_T_Q:
+    return emitPseudoSELECT(MI, BB, false, Mips::PseudoVBRT_T);
+  case Mips::PseudoVSELBR_Q_S:
+  case Mips::PseudoVSELBR_Q_P:
+  case Mips::PseudoVSELBR_Q_T:
+  case Mips::PseudoVSELBR_Q_Q:
+    return emitPseudoSELECT(MI, BB, false, Mips::PseudoVBRT_Q);
   case Mips::PseudoSELECTFP_F_I:
   case Mips::PseudoSELECTFP_F_I64:
   case Mips::PseudoSELECTFP_F_S:
@@ -5613,6 +5633,8 @@ MachineBasicBlock *MipsTargetLowering::emitPseudoSELECT(MachineInstr &MI,
   const TargetInstrInfo *TII =
       Subtarget.getInstrInfo();
   DebugLoc DL = MI.getDebugLoc();
+  bool IsVFPU = Opc == Mips::PseudoVBRT || Opc == Mips::PseudoVBRT_P ||
+                Opc == Mips::PseudoVBRT_T || Opc == Mips::PseudoVBRT_Q;
 
   // To "insert" a SELECT instruction, we actually have to insert the
   // diamond control-flow pattern.  The incoming instruction knows the
@@ -5653,11 +5675,12 @@ MachineBasicBlock *MipsTargetLowering::emitPseudoSELECT(MachineInstr &MI,
     BuildMI(BB, DL, TII->get(Opc))
         .addReg(MI.getOperand(1).getReg())
         .addMBB(sinkMBB);
-  } else if (Opc == Mips::PseudoVBRT) {
-    // A comparison and a branch of the VFPU
+  } else if (IsVFPU) {
+    // A comparison and a branch of the VFPU. What is compared may be one of the
+    // two values too.
     BuildMI(BB, DL, TII->get(Opc))
-        .add(MI.getOperand(1))
-        .add(MI.getOperand(2))
+        .addReg(MI.getOperand(1).getReg())
+        .addReg(MI.getOperand(2).getReg())
         .add(MI.getOperand(3))
         .addMBB(sinkMBB);
   } else {
@@ -5681,7 +5704,7 @@ MachineBasicBlock *MipsTargetLowering::emitPseudoSELECT(MachineInstr &MI,
   //  ...
   BB = sinkMBB;
 
-  unsigned Values = Opc == Mips::PseudoVBRT ? 4 : 2;
+  unsigned Values = IsVFPU ? 4 : 2;
   BuildMI(*BB, BB->begin(), DL, TII->get(Mips::PHI), MI.getOperand(0).getReg())
       .addReg(MI.getOperand(Values).getReg())
       .addMBB(thisMBB)

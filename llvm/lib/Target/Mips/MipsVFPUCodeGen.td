@@ -174,6 +174,13 @@ def MipsVSelBit : SDNode<"MipsISD::VSELBIT",
                                               SDTCisVT<3, i32>,
                                               SDTCisSameAs<0, 4>,
                                               SDTCisSameAs<0, 5>]>>;
+// With a branch, for a value that is worth going around. One number compared alone
+// has its result in bit 0, so the condition of vcmp.s is right as it is.
+def MipsVSelBr : SDNode<"MipsISD::VSELBR",
+                        SDTypeProfile<1, 5, [SDTCisVec<1>, SDTCisSameAs<1, 2>,
+                                             SDTCisVT<3, i32>,
+                                             SDTCisSameAs<0, 4>,
+                                             SDTCisSameAs<0, 5>]>>;
 
 // Branches when a result of vcmp is true, or when it is not. The number that
 // follows what is compared has the condition, then which result in bits 4 to 6:
@@ -249,6 +256,15 @@ foreach c = TSPTQ in
                      [(set z.VT:$vd, (MipsVSelBit c.VT:$vs, c.VT:$vt,
                                                   timm:$cond, z.VT:$t,
                                                   z.VT:$f))]>;
+let usesCustomInserter = 1 in
+foreach c = TSPTQ in
+  foreach z = TSPTQ in
+    def PseudoVSELBR_#!toupper(c.Suffix)#_#!toupper(z.Suffix)
+        : VFPUPseudo<(outs z.RC:$vd),
+                     (ins c.RC:$vs, c.RC:$vt, i32imm:$cond, z.RC:$t, z.RC:$f),
+                     [(set z.VT:$vd, (MipsVSelBr c.VT:$vs, c.VT:$vt,
+                                                 timm:$cond, z.VT:$t,
+                                                 z.VT:$f))]>;
 // Without vcmovt, for a general register
 let usesCustomInserter = 1 in
 def PseudoSELECT_VCC
@@ -328,6 +344,13 @@ foreach c = TSPTQ in
     def : Pat<(z.IVT (MipsVSelBit c.VT:$a, c.VT:$b, timm:$c, z.IVT:$t,
                                   z.IVT:$f)),
               (!cast<Instruction>("PseudoVSELB_"#!toupper(c.Suffix)#"_"
+                                  #!toupper(z.Suffix))
+                   $a, $b, timm:$c, $t, $f)>;
+foreach c = TSPTQ in
+  foreach z = TPTQ in
+    def : Pat<(z.IVT (MipsVSelBr c.VT:$a, c.VT:$b, timm:$c, z.IVT:$t,
+                                 z.IVT:$f)),
+              (!cast<Instruction>("PseudoVSELBR_"#!toupper(c.Suffix)#"_"
                                   #!toupper(z.Suffix))
                    $a, $b, timm:$c, $t, $f)>;
 def : Pat<(v1f32 (MipsVSelCC v1f32:$a, v1f32:$b, timm:$c, v1f32:$t, v1f32:$f)),
