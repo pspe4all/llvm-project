@@ -118,19 +118,49 @@ class AllegrexVFPUWrite<int throughput, int latency>
   let ReleaseAtCycles = [1, throughput];
 }
 
+// Those that may need prefixes, one cycle for each: they are still a part of the
+// pseudo when the order is chosen.
+class AllegrexPrefixes<int count>
+    : SchedPredicate<"countMipsVFPUPrefixes(*MI) == "#count>;
+class AllegrexPrefixed<int count, int latency>
+    : SchedWriteRes<[AllegrexIssue, AllegrexVFPU]> {
+  let Latency = !add(count, latency);
+  let ReleaseAtCycles = [!add(count, 1), !add(count, 1)];
+}
+foreach latency = [3, 5, 7] in {
+  foreach count = [0, 1, 2, 3] in
+    def AllegrexWriteVPrefixed#latency#_#count
+        : AllegrexPrefixed<count, latency>;
+  def AllegrexWriteVPrefixed#latency : SchedWriteVariant<[
+    SchedVar<AllegrexPrefixes<1>,
+             [!cast<SchedWrite>("AllegrexWriteVPrefixed"#latency#"_1")]>,
+    SchedVar<AllegrexPrefixes<2>,
+             [!cast<SchedWrite>("AllegrexWriteVPrefixed"#latency#"_2")]>,
+    SchedVar<AllegrexPrefixes<3>,
+             [!cast<SchedWrite>("AllegrexWriteVPrefixed"#latency#"_3")]>,
+    SchedVar<NoSchedPred,
+             [!cast<SchedWrite>("AllegrexWriteVPrefixed"#latency#"_0")]>]>;
+}
+def : InstRW<[AllegrexWriteVPrefixed3], (instregex "^PseudoVMOVM?_[SPTQ]$")>;
+def : InstRW<[AllegrexWriteVPrefixed5],
+             (instregex "^PseudoV(ADD|SUB|MUL|MIN|MAX|SCL)_[SPTQ]$")>;
+def : InstRW<[AllegrexWriteVPrefixed7], (instregex "^PseudoV(DOT|HDP)_[PTQ]$")>;
+
 def AllegrexWriteVMove : AllegrexVFPUWrite<1, 3>;
 def : InstRW<[AllegrexWriteVMove],
-             (instregex "^(Pseudo)?V(MOV|SAT0|SAT1|ABS|NEG|ZERO|ONE|"
+             (instregex "^VMOV_[SPTQ]$",
+                        "^(Pseudo)?V(SAT0|SAT1|ABS|NEG|ZERO|ONE|"
                         "CST)_[SPTQ]$", "^VCMP_[SPTQ]$",
-                        "^PseudoVMOVM_[SPTQ]$", "^VU?[SC]2I_[SP]$",
+                        "^VU?[SC]2I_[SP]$",
                         "^VI2U?[SC]_[PQ]$", "^VT(4444|5551|5650)_Q$",
                         "^VIDT_[SPTQ]$", "^VRNDS_S$", "^VM[TF]VC$",
                         "^PseudoVBR[TF](_[PTQ])?$")>;
 
 def AllegrexWriteVAdd : AllegrexVFPUWrite<1, 5>;
 def : InstRW<[AllegrexWriteVAdd],
-             (instregex "^(Pseudo)?V(ADD|SUB|MUL|SCL|OCP|CMOVT|CMOVF|MIN|"
-                        "MAX|SGN|SGE|SLT|SCMP)_[SPTQ]$",
+             (instregex "^V(ADD|SUB|MUL|SCL|MIN|MAX)_[SPTQ]$",
+                        "^(Pseudo)?V(OCP|CMOVT|CMOVF|SGN|SGE|SLT|"
+                        "SCMP)_[SPTQ]$",
                         "^VF2I[NZUD]_[SPTQ]$", "^VI2F_[SPTQ]$",
                         "^V[FI]IM_S$", "^VSOCP_[SP]$", "^VBFY[12]_[PQ]$",
                         "^VSRT[1234]_Q$", "^VF2H_[PQ]$", "^VH2F_[SP]$",
@@ -138,7 +168,8 @@ def : InstRW<[AllegrexWriteVAdd],
 
 def AllegrexWriteVDot : AllegrexVFPUWrite<1, 7>;
 def : InstRW<[AllegrexWriteVDot],
-             (instregex "^(Pseudo)?V(DOT|HDP|FAD|AVG)_[PTQ]$",
+             (instregex "^V(DOT|HDP)_[PTQ]$",
+                        "^(Pseudo)?V(FAD|AVG)_[PTQ]$",
                         "^VDET_P$",
                         "^(Pseudo)?V(RCP|RSQ|SIN|COS|EXP2|LOG2|SQRT|ASIN|"
                         "NRCP|NSIN|REXP2)_S$")>;
