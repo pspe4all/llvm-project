@@ -308,7 +308,7 @@ define i64 @with_division(ptr %p, ptr %q, i32 %n) #0 {
 ; CHECK-NEXT:    lw $1, 0($4)
 ; CHECK-NEXT:    lw $9, 0($5)
 ; CHECK-NEXT:    addiu $5, $5, 4
-; CHECK-NEXT:    mult $1, $7
+; CHECK-NEXT:    mult $7, $1
 ; CHECK-NEXT:    mtlo $2
 ; CHECK-NEXT:    addiu $4, $4, 4
 ; CHECK-NEXT:    mfhi $1
