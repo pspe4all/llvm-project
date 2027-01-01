@@ -114,6 +114,7 @@ private:
   bool selectVSplatImmEq1(SDValue N) const override;
 
   bool trySelect(SDNode *Node) override;
+  bool trySelectAllegrexMul(SDNode *Node);
 
   // Emits proper ABI for _mcount profiling calls.
   void emitMCountABI(MachineInstr &MI, MachineBasicBlock &MBB,

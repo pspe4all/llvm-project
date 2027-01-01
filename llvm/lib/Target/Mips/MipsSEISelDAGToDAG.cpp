@@ -27,6 +27,7 @@
 #include "llvm/IR/IntrinsicsMips.h"
 #include "llvm/IR/Type.h"
 #include "llvm/Support/ErrorHandling.h"
+#include "llvm/Support/KnownBits.h"
 #include "llvm/Target/TargetMachine.h"
 using namespace llvm;
 
@@ -725,6 +726,71 @@ bool MipsSEDAGToDAGISel::selectVSplatImmEq1(SDValue N) const {
          ImmValue.getBitWidth() == EltTy.getSizeInBits() && ImmValue == 1;
 }
 
+// How many bytes of the operand rt a multiplication of the Allegrex looks at.
+static unsigned getMulBytes(SDValue Op, bool IsSigned, SelectionDAG &DAG) {
+  unsigned Bits;
+  if (auto *C = dyn_cast<ConstantSDNode>(Op))
+    Bits = (IsSigned ? C->getAPIntValue().abs() : C->getAPIntValue())
+               .getActiveBits();
+  else if (IsSigned)
+    Bits = 32 - DAG.ComputeNumSignBits(Op);
+  else
+    Bits = DAG.computeKnownBits(Op).countMaxActiveBits();
+  return Bits <= 8 ? 1 : divideCeil(Bits, 8);
+}
+
+// The result of a multiplication is there after three cycles if rt has eight
+// bits, and one more for each other byte. The size of rs does not count. So put
+// the smaller operand in rt. If they seem equal, a constant goes in rs: the
+// other one may be smaller than what is known of it.
+bool MipsSEDAGToDAGISel::trySelectAllegrexMul(SDNode *Node) {
+  bool IsSigned = true;
+  unsigned Opcode;
+  switch (Node->getOpcode()) {
+  case ISD::MUL:
+    if (Node->getValueType(0) != MVT::i32)
+      return false;
+    [[fallthrough]];
+  case MipsISD::Mult:
+    Opcode = Mips::PseudoMULT;
+    break;
+  case MipsISD::Multu:
+    Opcode = Mips::PseudoMULTu;
+    IsSigned = false;
+    break;
+  case MipsISD::MAdd:
+    Opcode = Mips::PseudoMADD_ALLEGREX;
+    break;
+  case MipsISD::MAddu:
+    Opcode = Mips::PseudoMADDU_ALLEGREX;
+    IsSigned = false;
+    break;
+  case MipsISD::MSub:
+    Opcode = Mips::PseudoMSUB_ALLEGREX;
+    break;
+  case MipsISD::MSubu:
+    Opcode = Mips::PseudoMSUBU_ALLEGREX;
+    IsSigned = false;
+    break;
+  default:
+    return false;
+  }
+
+  SmallVector<SDValue, 3> Ops(Node->ops());
+  unsigned LHS = getMulBytes(Ops[0], IsSigned, *CurDAG);
+  unsigned RHS = getMulBytes(Ops[1], IsSigned, *CurDAG);
+  if (LHS < RHS || (LHS == RHS && isa<ConstantSDNode>(Ops[1])))
+    std::swap(Ops[0], Ops[1]);
+
+  SDLoc DL(Node);
+  SDNode *Mul = CurDAG->getMachineNode(Opcode, DL, MVT::Untyped, Ops);
+  if (Node->getOpcode() == ISD::MUL)
+    Mul = CurDAG->getMachineNode(Mips::PseudoMFLO, DL, MVT::i32,
+                                 SDValue(Mul, 0));
+  ReplaceNode(Node, Mul);
+  return true;
+}
+
 bool MipsSEDAGToDAGISel::trySelect(SDNode *Node) {
   unsigned Opcode = Node->getOpcode();
   SDLoc DL(Node);
@@ -733,6 +799,9 @@ bool MipsSEDAGToDAGISel::trySelect(SDNode *Node) {
   // Instruction Selection not handled by the auto-generated
   // tablegen selection should be handled here.
   ///
+  if (Subtarget->isAllegrex() && trySelectAllegrexMul(Node))
+    return true;
+
   switch(Opcode) {
   default: break;
 
