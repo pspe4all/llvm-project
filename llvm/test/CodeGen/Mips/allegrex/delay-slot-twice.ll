@@ -9,7 +9,6 @@ define float @noise(ptr %a, i32 %n, float %one, float %two, float %three) nounwi
 ; CHECK-NEXT:    mtc1 $zero, $f1
 ; CHECK-NEXT:    sll $1, $5, 2
 ; CHECK-NEXT:    addu $2, $4, $1
-; CHECK-NEXT:    lui $3, 32768
 ; CHECK-NEXT:    j $BB0_3
 ; CHECK-NEXT:    mov.s $f0, $f1
 ; CHECK-NEXT:  $BB0_1: # %loop
@@ -31,9 +30,7 @@ define float @noise(ptr %a, i32 %n, float %one, float %two, float %three) nounwi
 ; CHECK-NEXT:    bc1f $BB0_5
 ; CHECK-NEXT:    mov.s $f3, $f12
 ; CHECK-NEXT:  # %bb.4: # in Loop: Header=BB0_3 Depth=1
-; CHECK-NEXT:    mfc1 $1, $f2
-; CHECK-NEXT:    xor $1, $1, $3
-; CHECK-NEXT:    mtc1 $1, $f2
+; CHECK-NEXT:    neg.s $f2, $f2
 ; CHECK-NEXT:  $BB0_5: # %loop
 ; CHECK-NEXT:    # in Loop: Header=BB0_3 Depth=1
 ; CHECK-NEXT:    c.ule.s $f2, $f12

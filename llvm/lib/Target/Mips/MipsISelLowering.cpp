@@ -3270,9 +3270,10 @@ SDValue MipsTargetLowering::lowerFNEG(SDValue Op, SelectionDAG &DAG) const {
   // Unless in abs2008 mode, neg.fmt is arithmetic: it raises invalid for a
   // signaling NaN and does not flip the sign of a NaN. Only use it when NaNs
   // can be ignored, otherwise flip the sign bit in a GPR. The VFPU only flips
-  // the sign.
+  // the sign. The Allegrex keeps neg.s, as before LLVM 24: the way through a GPR
+  // takes three instructions, for the sign of a NaN only.
   if (Op->getFlags().hasNoNaNs() || Subtarget.inAbs2008Mode() ||
-      Subtarget.useVFPUFloat())
+      Subtarget.useVFPUFloat() || Subtarget.isAllegrex())
     return Op;
 
   SDLoc DL(Op);
