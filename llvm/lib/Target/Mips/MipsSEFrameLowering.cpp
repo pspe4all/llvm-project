@@ -434,9 +434,14 @@ void MipsSEFrameLowering::emitPrologue(MachineFunction &MF,
 
   CFIInstBuilder CFIBuilder(MBB, MBBI, MachineInstr::NoFlags);
 
+  // The scheduler moves nothing across these directives. The Allegrex wants
+  // other work between two stores: leave them out if nothing reads them.
+  const bool NeedsCFI = !STI.isAllegrex() || MF.needsFrameMoves();
+
   // Adjust stack.
   TII.adjustStackPtr(SP, -StackSize, MBB, MBBI);
-  CFIBuilder.buildDefCFAOffset(StackSize);
+  if (NeedsCFI)
+    CFIBuilder.buildDefCFAOffset(StackSize);
 
   // The ISR stub spills to stack slots, so it must come after the stack
   // adjustment.
@@ -450,7 +455,7 @@ void MipsSEFrameLowering::emitPrologue(MachineFunction &MF,
   std::advance(MBBI, getNumCSRInstrs(MF, CSI));
   CFIBuilder.setInsertPoint(MBBI);
 
-  if (!CSI.empty()) {
+  if (NeedsCFI && !CSI.empty()) {
     // Iterate over list of callee-saved registers and emit .cfi_offset
     // directives.
     for (const CalleeSavedInfo &I : CSI) {
@@ -498,7 +503,7 @@ void MipsSEFrameLowering::emitPrologue(MachineFunction &MF,
     }
 
     // Emit .cfi_offset directives for eh data registers.
-    for (int I = 0; I < 4; ++I) {
+    for (int I = 0; NeedsCFI && I < 4; ++I) {
       int64_t Offset = MFI.getObjectOffset(MipsFI->getEhDataRegFI(I));
       CFIBuilder.buildOffset(ABI.GetEhDataReg(I), Offset);
     }
@@ -510,7 +515,8 @@ void MipsSEFrameLowering::emitPrologue(MachineFunction &MF,
     BuildMI(MBB, MBBI, dl, TII.get(MOVE), FP).addReg(SP).addReg(ZERO)
       .setMIFlag(MachineInstr::FrameSetup);
 
-    CFIBuilder.buildDefCFARegister(FP);
+    if (NeedsCFI)
+      CFIBuilder.buildDefCFARegister(FP);
 
     if (RegInfo.hasStackRealignment(MF)) {
       // addiu $Reg, $zero, -MaxAlignment
