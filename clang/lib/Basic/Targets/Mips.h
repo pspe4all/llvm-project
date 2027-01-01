@@ -75,20 +75,6 @@ public:
     return Triple.getArchName().starts_with("mipsallegrex");
   }
 
-  // GCC for the PSP, whose C library is newlib, makes the types of 32 bits with
-  // long: it shows in the names of the functions of C++.
-  IntType getIntTypeByWidth(unsigned BitWidth, bool IsSigned) const override {
-    if (BitWidth == 32 && isAllegrexTriple(getTriple()))
-      return IsSigned ? SignedLong : UnsignedLong;
-    return TargetInfo::getIntTypeByWidth(BitWidth, IsSigned);
-  }
-  IntType getLeastIntTypeByWidth(unsigned BitWidth,
-                                 bool IsSigned) const override {
-    if (BitWidth == 32 && isAllegrexTriple(getTriple()))
-      return IsSigned ? SignedLong : UnsignedLong;
-    return TargetInfo::getLeastIntTypeByWidth(BitWidth, IsSigned);
-  }
-
   bool isIEEE754_2008Default() const {
     return CPU == "mips32r6" || CPU == "mips64r6" || CPU == "i6400" ||
            CPU == "i6500";
