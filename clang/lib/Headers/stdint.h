@@ -258,8 +258,13 @@ typedef __UINT16_TYPE__ uint16_t;
 #ifdef __int_least16_t
 typedef __int_least16_t int_least16_t;
 typedef __uint_least16_t uint_least16_t;
+#if defined(__INT_FAST16_WIDTH__) && __INT_FAST16_WIDTH__ > 16
+typedef __INT_FAST16_TYPE__ int_fast16_t;
+typedef __UINT_FAST16_TYPE__ uint_fast16_t;
+#else
 typedef __int_least16_t int_fast16_t;
 typedef __uint_least16_t uint_fast16_t;
+#endif
 #endif /* __int_least16_t */
 
 
@@ -277,8 +282,13 @@ typedef __UINT8_TYPE__ uint8_t;
 #ifdef __int_least8_t
 typedef __int_least8_t int_least8_t;
 typedef __uint_least8_t uint_least8_t;
+#if defined(__INT_FAST8_WIDTH__) && __INT_FAST8_WIDTH__ > 8
+typedef __INT_FAST8_TYPE__ int_fast8_t;
+typedef __UINT_FAST8_TYPE__ uint_fast8_t;
+#else
 typedef __int_least8_t int_fast8_t;
 typedef __uint_least8_t uint_fast8_t;
+#endif
 #endif /* __int_least8_t */
 
 /* prevent glibc sys/types.h from defining conflicting types */
@@ -711,14 +721,24 @@ typedef __UINTMAX_TYPE__ uintmax_t;
 # define INT_LEAST16_MIN   __INT_LEAST16_MIN
 # define INT_LEAST16_MAX   __INT_LEAST16_MAX
 # define UINT_LEAST16_MAX __UINT_LEAST16_MAX
+#if defined(__INT_FAST16_WIDTH__) && __INT_FAST16_WIDTH__ > 16
+# define INT_FAST16_MIN    (-__INT_FAST16_MAX__-1)
+# define INT_FAST16_MAX    __INT_FAST16_MAX__
+# define UINT_FAST16_MAX  __UINT_FAST16_MAX__
+#else
 # define INT_FAST16_MIN    __INT_LEAST16_MIN
 # define INT_FAST16_MAX    __INT_LEAST16_MAX
 # define UINT_FAST16_MAX  __UINT_LEAST16_MAX
+#endif
 
 #if defined(__STDC_VERSION__) && __STDC_VERSION__ >= 202311L
 # define UINT_LEAST16_WIDTH __UINT_LEAST16_WIDTH
 # define INT_LEAST16_WIDTH  UINT_LEAST16_WIDTH
+#if defined(__INT_FAST16_WIDTH__) && __INT_FAST16_WIDTH__ > 16
+# define UINT_FAST16_WIDTH  __INT_FAST16_WIDTH__
+#else
 # define UINT_FAST16_WIDTH  __UINT_LEAST16_WIDTH
+#endif
 # define INT_FAST16_WIDTH   UINT_FAST16_WIDTH
 #endif /* __STDC_VERSION__ */
 #endif /* __INT_LEAST16_MIN */
@@ -748,14 +768,24 @@ typedef __UINTMAX_TYPE__ uintmax_t;
 # define INT_LEAST8_MIN   __INT_LEAST8_MIN
 # define INT_LEAST8_MAX   __INT_LEAST8_MAX
 # define UINT_LEAST8_MAX __UINT_LEAST8_MAX
+#if defined(__INT_FAST8_WIDTH__) && __INT_FAST8_WIDTH__ > 8
+# define INT_FAST8_MIN    (-__INT_FAST8_MAX__-1)
+# define INT_FAST8_MAX    __INT_FAST8_MAX__
+# define UINT_FAST8_MAX  __UINT_FAST8_MAX__
+#else
 # define INT_FAST8_MIN    __INT_LEAST8_MIN
 # define INT_FAST8_MAX    __INT_LEAST8_MAX
 # define UINT_FAST8_MAX  __UINT_LEAST8_MAX
+#endif
 
 #if defined(__STDC_VERSION__) && __STDC_VERSION__ >= 202311L
 # define UINT_LEAST8_WIDTH __UINT_LEAST8_WIDTH
 # define INT_LEAST8_WIDTH  UINT_LEAST8_WIDTH
+#if defined(__INT_FAST8_WIDTH__) && __INT_FAST8_WIDTH__ > 8
+# define UINT_FAST8_WIDTH  __INT_FAST8_WIDTH__
+#else
 # define UINT_FAST8_WIDTH  __UINT_LEAST8_WIDTH
+#endif
 # define INT_FAST8_WIDTH   UINT_FAST8_WIDTH
 #endif /* __STDC_VERSION__ */
 #endif /* __INT_LEAST8_MIN */

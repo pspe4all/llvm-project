@@ -315,6 +315,10 @@ static void DefineFastIntType(const LangOptions &LangOpts, unsigned TypeWidth,
   TargetInfo::IntType Ty = TI.getLeastIntTypeByWidth(TypeWidth, IsSigned);
   if (Ty == TargetInfo::NoInt)
     return;
+  // For the PSP, GCC follows newlib, where none is smaller than an int.
+  if (TypeWidth < 32 &&
+      TI.getTriple().getArchName().starts_with("mipsallegrex"))
+    Ty = IsSigned ? TargetInfo::SignedInt : TargetInfo::UnsignedInt;
 
   const char *Prefix = IsSigned ? "__INT_FAST" : "__UINT_FAST";
   DefineType(Prefix + Twine(TypeWidth) + "_TYPE__", Ty, Builder);
