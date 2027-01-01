@@ -432,28 +432,34 @@ declare i32 @next() #3
 define i64 @two_exits(ptr %p, ptr %q, i32 %n) #0 {
 ; CHECK-LABEL: two_exits:
 ; CHECK:       # %bb.0: # %entry
+; CHECK-NEXT:    blez $6, $BB7_5
+; CHECK-NEXT:    sll $1, $6, 2
+; CHECK-NEXT:  # %bb.1: # %for.body.preheader
+; CHECK-NEXT:    addu $6, $4, $1
 ; CHECK-NEXT:    addiu $2, $zero, 0
-; CHECK-NEXT:    blez $6, $BB7_3
 ; CHECK-NEXT:    addiu $3, $zero, 0
-; CHECK-NEXT:  $BB7_1: # %for.body
+; CHECK-NEXT:  $BB7_2: # %for.body
 ; CHECK-NEXT:    # =>This Inner Loop Header: Depth=1
 ; CHECK-NEXT:    lw $7, 0($4)
-; CHECK-NEXT:    beqz $7, $BB7_3
+; CHECK-NEXT:    beqz $7, $BB7_4
 ; CHECK-NEXT:    mtlo $2
-; CHECK-NEXT:  # %bb.2: # %if.end
-; CHECK-NEXT:    # in Loop: Header=BB7_1 Depth=1
+; CHECK-NEXT:  # %bb.3: # %if.end
+; CHECK-NEXT:    # in Loop: Header=BB7_2 Depth=1
 ; CHECK-NEXT:    lw $1, 0($5)
 ; CHECK-NEXT:    mthi $3
 ; CHECK-NEXT:    madd $1, $7
-; CHECK-NEXT:    addiu $6, $6, -1
+; CHECK-NEXT:    addiu $4, $4, 4
 ; CHECK-NEXT:    addiu $5, $5, 4
 ; CHECK-NEXT:    mfhi $3
+; CHECK-NEXT:    bne $4, $6, $BB7_2
 ; CHECK-NEXT:    mflo $2
-; CHECK-NEXT:    bnez $6, $BB7_1
-; CHECK-NEXT:    addiu $4, $4, 4
-; CHECK-NEXT:  $BB7_3: # %cleanup
+; CHECK-NEXT:  $BB7_4: # %cleanup
 ; CHECK-NEXT:    jr $ra
 ; CHECK-NEXT:    nop
+; CHECK-NEXT:  $BB7_5:
+; CHECK-NEXT:    addiu $2, $zero, 0
+; CHECK-NEXT:    jr $ra
+; CHECK-NEXT:    addiu $3, $zero, 0
 entry:
   %cmp11 = icmp sgt i32 %n, 0
   br i1 %cmp11, label %for.body, label %cleanup

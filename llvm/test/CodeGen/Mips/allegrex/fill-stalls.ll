@@ -10,7 +10,7 @@ define void @scale(ptr noalias %out, ptr noalias %in, i32 %n) {
 ; CHECK-DAG:   addiu $5, $5, 16
 ; CHECK-DAG:   addiu $4, $4, 16
 ; CHECK:       vscl.q [[R:C[0-9]+]]
-; CHECK-NEXT:  bnez {{.*}}, $[[LOOP]]
+; CHECK-NEXT:  bne {{.*}}, $[[LOOP]]
 ; CHECK-NEXT:  sv.q [[R]], -16($4)
 entry:
   br label %loop

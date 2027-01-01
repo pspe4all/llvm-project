@@ -71,6 +71,7 @@ extern "C" LLVM_ABI LLVM_EXTERNAL_VISIBILITY void LLVMInitializeMipsTarget() {
   initializeMipsLoopAccumulatorPass(*PR);
   initializeMipsFillStallsPass(*PR);
   initializeMipsVFPUFloatsPass(*PR);
+  initializeMipsLoopCountersPass(*PR);
   initializeMipsVFPUMatricesPass(*PR);
   initializeMipsVFPUFoldPrefixesPass(*PR);
   initializeMipsVFPUExpandPass(*PR);
@@ -256,6 +257,8 @@ std::unique_ptr<CSEConfigBase> MipsPassConfig::getCSEConfig() const {
 
 void MipsPassConfig::addIRPasses() {
   TargetPassConfig::addIRPasses();
+  if (getOptLevel() != CodeGenOptLevel::None)
+    addPass(createMipsLoopCountersPass());
   addPass(createAtomicExpandLegacyPass());
   if (getMipsTargetMachine().getCLOpts().os16)
     addPass(createMipsOs16LegacyPass());
