@@ -932,7 +932,7 @@ static SDValue performORCombine(SDNode *N, SelectionDAG &DAG,
   return SDValue();
 }
 
-static bool shouldTransformMulToShiftsAddsSubs(APInt C, EVT VT,
+static bool shouldTransformMulToShiftsAddsSubs(SDValue X, APInt C, EVT VT,
                                                SelectionDAG &DAG,
                                                const MipsSubtarget &Subtarget) {
   // Estimate the number of operations the below transform will turn a
@@ -962,6 +962,21 @@ static bool shouldTransformMulToShiftsAddsSubs(APInt C, EVT VT,
   //   increases code size.
   unsigned MaxSteps = Subtarget.isABI_O32() ? 8 : 12;
 
+  // On the Allegrex, li, mult and mflo take three instructions, and mflo comes
+  // three to six cycles after mult, which others may use. In 64 bits, a step
+  // is three or four instructions: a product of two numbers of 32 bits is
+  // better with mult as soon as there are two steps.
+  if (Subtarget.isAllegrex()) {
+    if (VT == MVT::i64)
+      MaxSteps = DAG.ComputeNumSignBits(X) > 32 ||
+                         DAG.MaskedValueIsZero(X, APInt::getHighBitsSet(64, 32))
+                     ? 1
+                     : 2;
+    else
+      // The last step of a negative constant goes in the sum that often follows.
+      MaxSteps = (DAG.shouldOptForSize() ? 3 : 4) + C.isNegative();
+  }
+
   SmallVector<APInt, 16> WorkStack(1, C);
   unsigned Steps = 0;
   unsigned BitWidth = C.getBitWidth();
@@ -981,8 +996,11 @@ static bool shouldTransformMulToShiftsAddsSubs(APInt C, EVT VT,
     }
 
     APInt Floor = APInt(BitWidth, 1) << Val.logBase2();
+    // The steps of the other processors were chosen with the ceiling of C.
+    unsigned CeilLog =
+        Subtarget.isAllegrex() ? Val.ceilLogBase2() : C.ceilLogBase2();
     APInt Ceil = Val.isNegative() ? APInt(BitWidth, 0)
-                                  : APInt(BitWidth, 1) << C.ceilLogBase2();
+                                  : APInt(BitWidth, 1) << CeilLog;
     if ((Val - Floor).ule(Ceil - Val)) {
       WorkStack.push_back(Floor);
       WorkStack.push_back(Val - Floor);
@@ -1051,8 +1069,9 @@ static SDValue performMULCombine(SDNode *N, SelectionDAG &DAG,
   EVT VT = N->getValueType(0);
 
   if (ConstantSDNode *C = dyn_cast<ConstantSDNode>(N->getOperand(1)))
-    if (!VT.isVector() && shouldTransformMulToShiftsAddsSubs(
-                              C->getAPIntValue(), VT, DAG, Subtarget))
+    if (!VT.isVector() &&
+        shouldTransformMulToShiftsAddsSubs(N->getOperand(0), C->getAPIntValue(),
+                                           VT, DAG, Subtarget))
       return genConstMult(N->getOperand(0), C->getAPIntValue(), SDLoc(N), VT,
                           TL->getScalarShiftAmountTy(DAG.getDataLayout(), VT),
                           DAG);
