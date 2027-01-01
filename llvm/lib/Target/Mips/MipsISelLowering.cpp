@@ -2843,7 +2843,15 @@ SDValue MipsTargetLowering::lowerFABS32(SDValue Op, SelectionDAG &DAG,
   SDLoc DL(Op);
   SDValue Res, Const1 = DAG.getConstant(1, DL, MVT::i32);
 
-  if (Op->getFlags().hasNoNaNs() || Subtarget.inAbs2008Mode())
+  // On the Allegrex, abs.s leaves the sign of a NaN, which means nothing, and
+  // does in one instruction what takes three through a GPR. But a number that
+  // comes from the VFPU goes through a GPR anyway.
+  bool IsInGPR =
+      Op.getOperand(0).getOpcode() == ISD::EXTRACT_VECTOR_ELT ||
+      (Op.getOperand(0).getOpcode() == ISD::BITCAST &&
+       Op.getOperand(0).getOperand(0).getValueType() == MVT::i32);
+  if (Op->getFlags().hasNoNaNs() || Subtarget.inAbs2008Mode() ||
+      (Subtarget.isAllegrex() && Op.getValueType() == MVT::f32 && !IsInGPR))
     return DAG.getNode(MipsISD::FAbs, DL, Op.getValueType(), Op.getOperand(0));
 
   // If operand is of type f64, extract the upper 32-bit. Otherwise, bitcast it
