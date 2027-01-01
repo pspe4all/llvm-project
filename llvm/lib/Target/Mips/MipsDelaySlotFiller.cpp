@@ -425,6 +425,26 @@ static void insertDelayFiller(Iter Filler, const BB2BrMap &BrMap) {
 }
 
 /// This function adds registers Filler defines to MBB's live-in register list.
+/// Whether the block only comes after MBB, and changes nothing that Filler reads
+/// or writes: after Filler in the delay slot of MBB, another one is of no use.
+static bool isAlreadyDone(const MachineBasicBlock &Block,
+                          const MachineBasicBlock &MBB,
+                          const MachineInstr &Filler,
+                          const TargetRegisterInfo &TRI) {
+  if (&Block == &MBB || Block.pred_size() != 1 || *Block.pred_begin() != &MBB ||
+      Block.isEHPad() || Block.hasAddressTaken() || Filler.mayStore())
+    return false;
+  for (const MachineInstr &MI : Block.instrs()) {
+    if (MI.isCall() || MI.isInlineAsm() ||
+        (Filler.mayLoad() && (MI.mayStore() || MI.hasUnmodeledSideEffects())))
+      return false;
+    for (const MachineOperand &MO : Filler.operands())
+      if (MO.isReg() && MO.getReg() && MI.modifiesRegister(MO.getReg(), &TRI))
+        return false;
+  }
+  return true;
+}
+
 static void addLiveInRegs(Iter Filler, MachineBasicBlock &MBB) {
   for (const MachineOperand &MO : Filler->operands()) {
     unsigned R;
@@ -1086,6 +1106,13 @@ searchSuccBBs(MachineBasicBlock &MBB, Iter Slot,
                    Slot, Filler))
     return false;
 
+  if (Fn->getSubtarget<MipsSubtarget>().isAllegrex())
+    for (MachineBasicBlock *Pred : SuccBB->predecessors())
+      if (isAlreadyDone(*Pred, MBB, *Filler,
+                        *Fn->getSubtarget().getRegisterInfo())) {
+        BrMap.erase(Pred);
+        addLiveInRegs(Filler, *Pred);
+      }
   insertDelayFiller(Filler, BrMap);
   addLiveInRegs(Filler, *SuccBB);
   Filler->eraseFromParent();
