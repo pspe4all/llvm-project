@@ -311,7 +311,9 @@ bool MipsInstrInfo::isBranchOffsetInRange(unsigned BranchOpc,
   case Mips::BC1T:
   case Mips::BC1TL:
   case Mips::BVF:
+  case Mips::BVFL:
   case Mips::BVT:
+  case Mips::BVTL:
   case Mips::BEQ:     case Mips::BEQ64:
   case Mips::BEQL:
   case Mips::BGEZ:    case Mips::BGEZ64:
