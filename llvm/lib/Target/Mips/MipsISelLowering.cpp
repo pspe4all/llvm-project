@@ -463,6 +463,8 @@ MipsTargetLowering::MipsTargetLowering(const MipsTargetMachine &TM,
   setTargetDAGCombine({ISD::SDIVREM, ISD::UDIVREM, ISD::SELECT, ISD::AND,
                        ISD::OR, ISD::ADD, ISD::SUB, ISD::AssertZext, ISD::SHL,
                        ISD::SIGN_EXTEND});
+  if (Subtarget.isAllegrex())
+    setTargetDAGCombine(ISD::SETCC);
 
   // R5900 has no LL/SC instructions for atomic operations
   if (Subtarget.isR5900())
@@ -1353,6 +1355,40 @@ static SDValue performSignExtendCombine(SDNode *N, SelectionDAG &DAG,
   return SDValue();
 }
 
+/// 'A' <= C && C <= 'Z' is ((C - 'A') & 255) < 26. If C is a byte and the last
+/// bound fits in one, a number below the first bound is as well too large
+/// without the "and": it has all its high bits.
+static SDValue performSETCCCombine(SDNode *N, SelectionDAG &DAG,
+                                   const MipsSubtarget &Subtarget) {
+  SDValue And = N->getOperand(0);
+  auto *Limit = dyn_cast<ConstantSDNode>(N->getOperand(1));
+  ISD::CondCode CC = cast<CondCodeSDNode>(N->getOperand(2))->get();
+  if (!Subtarget.isAllegrex() || And.getValueType() != MVT::i32 || !Limit ||
+      And.getOpcode() != ISD::AND || !isa<ConstantSDNode>(And.getOperand(1)))
+    return SDValue();
+  uint64_t Mask = And.getConstantOperandVal(1);
+  SDValue Add = And.getOperand(0);
+  if (!isMask_32(Mask) || Mask == UINT32_MAX || Add.getOpcode() != ISD::ADD ||
+      !Add.hasOneUse() || !isa<ConstantSDNode>(Add.getOperand(1)))
+    return SDValue();
+
+  // The comparison is true, or false, for the numbers below Bound.
+  uint64_t Bound = Limit->getZExtValue();
+  if (CC == ISD::SETUGT || CC == ISD::SETULE)
+    ++Bound;
+  else if (CC != ISD::SETULT && CC != ISD::SETUGE)
+    return SDValue();
+  uint64_t First = -Add.getConstantOperandVal(1) & Mask;
+  SDValue X = Add.getOperand(0);
+  if (!First || !isInt<16>(-(int64_t)First) || Bound > Mask + 1 - First ||
+      !DAG.MaskedValueIsZero(X, APInt(32, ~Mask & UINT32_MAX)))
+    return SDValue();
+  SDLoc DL(N);
+  SDValue Sub = DAG.getNode(ISD::ADD, DL, MVT::i32, X,
+                            DAG.getSignedConstant(-(int64_t)First, DL, MVT::i32));
+  return DAG.getSetCC(DL, N->getValueType(0), Sub, N->getOperand(1), CC);
+}
+
 SDValue  MipsTargetLowering::PerformDAGCombine(SDNode *N, DAGCombinerInfo &DCI)
   const {
   SelectionDAG &DAG = DCI.DAG;
@@ -1384,6 +1420,8 @@ SDValue  MipsTargetLowering::PerformDAGCombine(SDNode *N, DAGCombinerInfo &DCI)
     return performSUBCombine(N, DAG, DCI, Subtarget);
   case ISD::SIGN_EXTEND:
     return performSignExtendCombine(N, DAG, DCI, Subtarget);
+  case ISD::SETCC:
+    return performSETCCCombine(N, DAG, Subtarget);
   }
 
   return SDValue();
