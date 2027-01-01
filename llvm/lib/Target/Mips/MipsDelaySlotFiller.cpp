@@ -61,6 +61,7 @@ using namespace llvm;
 STATISTIC(FilledSlots, "Number of delay slots filled");
 STATISTIC(UsefulSlots, "Number of delay slots filled with instructions that"
                        " are not NOP.");
+STATISTIC(LikelySlots, "Number of delay slots filled from the target");
 STATISTIC(R5900ShortLoopNops, "Number of delay slots left as NOP for R5900 "
                               "short loop fix");
 
@@ -270,7 +271,6 @@ namespace {
 
     void getAnalysisUsage(AnalysisUsage &AU) const override {
       AU.addRequired<MachineBranchProbabilityInfoWrapperPass>();
-      AU.setPreservesCFG();
       MachineFunctionPass::getAnalysisUsage(AU);
     }
 
@@ -1202,6 +1202,138 @@ runOnMachineBasicBlock(MachineBasicBlock &MBB,
   return Changed;
 }
 
+/// The branch that drops its delay slot when it is not taken, 0 if there is
+/// none. An unconditional branch is its own one.
+static unsigned getLikelyBranch(unsigned Opcode) {
+  switch (Opcode) {
+  case Mips::B:
+  case Mips::J:
+    return Opcode;
+  case Mips::BEQ:
+    return Mips::BEQL;
+  case Mips::BNE:
+    return Mips::BNEL;
+  case Mips::BGEZ:
+    return Mips::BGEZL;
+  case Mips::BGTZ:
+    return Mips::BGTZL;
+  case Mips::BLEZ:
+    return Mips::BLEZL;
+  case Mips::BLTZ:
+    return Mips::BLTZL;
+  case Mips::BC1F:
+    return Mips::BC1FL;
+  case Mips::BC1T:
+    return Mips::BC1TL;
+  case Mips::BVF:
+    return Mips::BVFL;
+  case Mips::BVT:
+    return Mips::BVTL;
+  default:
+    return 0;
+  }
+}
+
+/// What MipsInstrInfo::insertNop puts in a delay slot.
+static bool isNop(const MachineInstr &MI) {
+  return MI.getOpcode() == Mips::SLL && MI.getOperand(0).getReg() == Mips::R0;
+}
+
+/// Put the first instruction of the target of a branch in its empty delay
+/// slot, and let it go to the second one. A conditional branch becomes a
+/// "likely" one, which drops its delay slot if it is not taken.
+static bool fillFromTargets(MachineFunction &MF) {
+  const MipsSubtarget &STI = MF.getSubtarget<MipsSubtarget>();
+  const MipsOptions &CLOpts = STI.getCLOpts();
+  if (!STI.isAllegrex() || CLOpts.disable_mips_delay_filler ||
+      CLOpts.disable_mips_df_likely ||
+      MF.getTarget().getOptLevel() == CodeGenOptLevel::None)
+    return false;
+
+  // A branch that is too far is turned around its opposite, and a likely one
+  // has none that keeps its meaning.
+  const MipsInstrInfo *TII = STI.getInstrInfo();
+  uint64_t Size = 0;
+  for (const MachineBasicBlock &MBB : MF)
+    for (const MachineInstr &MI : MBB.instrs())
+      Size += TII->getInstSizeInBytes(MI);
+  if (Size >= 64 * 1024)
+    return false;
+
+  SmallVector<MachineInstr *, 16> Branches;
+  for (MachineBasicBlock &MBB : MF)
+    for (MachineInstr &MI : MBB.instrs())
+      if (getLikelyBranch(MI.getOpcode()) && MI.isBundledWithSucc() &&
+          isNop(*std::next(MI.getIterator())))
+        Branches.push_back(&MI);
+
+  bool Changed = false;
+  for (MachineInstr *Branch : Branches) {
+    MachineBasicBlock *MBB = Branch->getParent();
+    unsigned Last = Branch->getNumExplicitOperands() - 1;
+    MachineOperand &MO = Branch->getOperand(Last);
+    if (!MO.isMBB())
+      continue;
+    MachineBasicBlock *Target = MO.getMBB();
+    if (Target->isEHPad() || MBB->isLayoutSuccessor(Target))
+      continue;
+
+    auto First = llvm::find_if(Target->instrs(), [](const MachineInstr &MI) {
+      return !MI.isDebugInstr() && !MI.isKill() && !MI.isImplicitDef();
+    });
+    // An instruction of the VFPU stays where it is, as above.
+    if (First == Target->instr_end() || terminateSearch(*First) ||
+        First->isBundled() || TII->getInstSizeInBytes(*First) != 4 ||
+        isNop(*First) ||
+        usesVFPU(*First, *STI.getRegisterInfo()))
+      continue;
+
+    // The branch goes after that instruction: in a block of its own, or in the
+    // next one if there is nothing else here.
+    MachineBasicBlock *Rest = Target->splitAt(*First);
+    if (Rest == Target) {
+      Rest = Target->getNextNode();
+      if (!Rest || Target->succ_size() != 1 || !Target->isSuccessor(Rest))
+        continue;
+    }
+
+    // The block of the branch may be the one that was cut.
+    MBB = Branch->getParent();
+    MachineInstr *Nop = &*std::next(Branch->getIterator());
+    MachineInstr *Copy = MF.CloneMachineInstr(&*First);
+    for (MachineOperand &Use : Copy->all_uses())
+      Use.setIsKill(false);
+    Nop->eraseFromBundle();
+    MBB->insertAfter(Branch->getIterator(), Copy);
+    Branch->bundleWithSucc();
+    Branch->setDesc(TII->get(getLikelyBranch(Branch->getOpcode())));
+    MO.setMBB(Rest);
+    bool StillGoes = llvm::any_of(MBB->terminators(), [&](MachineInstr &MI) {
+      return llvm::any_of(MI.operands(), [&](const MachineOperand &Op) {
+        return Op.isMBB() && Op.getMBB() == Target;
+      });
+    });
+    if (!MBB->isSuccessor(Rest)) {
+      if (StillGoes)
+        MBB->addSuccessorWithoutProb(Rest);
+      else
+        MBB->replaceSuccessor(Target, Rest);
+    } else if (!StillGoes) {
+      MBB->removeSuccessor(Target);
+    }
+
+    // Nobody may come to the instruction that was copied any more.
+    if (Target->pred_empty() && !Target->hasAddressTaken() &&
+        Target != &MF.front()) {
+      Target->removeSuccessor(Rest);
+      Target->eraseFromParent();
+    }
+    ++LikelySlots;
+    Changed = true;
+  }
+  return Changed;
+}
+
 /// createMipsDelaySlotFillerPass - Returns a pass that fills in delay
 /// slots in Mips MachineFunctions
 FunctionPass *llvm::createMipsDelaySlotFillerLegacyPass() {
@@ -1219,6 +1351,8 @@ static bool runDelaySlotFillerOnFunction(
     Changed |= runOnMachineBasicBlock(
         *curMBB, MBB != MF.end() ? getFirstRealInstr(*MBB) : nullptr, GetMBPI);
   }
+
+  Changed |= fillFromTargets(MF);
 
   // This pass invalidates liveness information when it reorders
   // instructions to fill delay slot. Without this, -verify-machineinstrs
@@ -1246,5 +1380,5 @@ MipsDelaySlotFillerPass::run(MachineFunction &MF,
       });
   if (!Changed)
     return PreservedAnalyses::all();
-  return getMachineFunctionPassPreservedAnalyses().preserveSet<CFGAnalyses>();
+  return getMachineFunctionPassPreservedAnalyses();
 }

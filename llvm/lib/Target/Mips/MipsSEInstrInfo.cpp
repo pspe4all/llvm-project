@@ -638,7 +638,9 @@ bool MipsSEInstrInfo::isBranchWithImm(unsigned Opc) const {
   case Mips::BBIT032:
   case Mips::BBIT132:
   case Mips::BVF:
+  case Mips::BVFL:
   case Mips::BVT:
+  case Mips::BVTL:
     return true;
   }
 }

@@ -247,15 +247,16 @@ define void @two_sums(ptr %p, ptr %q, i32 %n, ptr %r) #1 {
 ; CHECK-NEXT:    bne $5, $6, $BB4_2
 ; CHECK-NEXT:    mflo $2
 ; CHECK-NEXT:  # %bb.3: # %for.body
-; CHECK-NEXT:    j $BB4_5
-; CHECK-NEXT:    nop
+; CHECK-NEXT:    j $BB4_6
+; CHECK-NEXT:    sw $8, 0($7)
 ; CHECK-NEXT:  $BB4_4:
 ; CHECK-NEXT:    addiu $8, $zero, 0
 ; CHECK-NEXT:    addiu $9, $zero, 0
 ; CHECK-NEXT:    addiu $2, $zero, 0
 ; CHECK-NEXT:    addiu $3, $zero, 0
-; CHECK-NEXT:  $BB4_5: # %for.cond.cleanup
+; CHECK-NEXT:  # %bb.5: # %for.cond.cleanup
 ; CHECK-NEXT:    sw $8, 0($7)
+; CHECK-NEXT:  $BB4_6: # %for.cond.cleanup
 ; CHECK-NEXT:    sw $9, 4($7)
 ; CHECK-NEXT:    sw $2, 8($7)
 ; CHECK-NEXT:    jr $ra
@@ -386,13 +387,14 @@ define i64 @with_call(ptr %p, i32 %n) #2 {
 ; CHECK-NEXT:    bne $16, $19, $BB6_2
 ; CHECK-NEXT:    mflo $18
 ; CHECK-NEXT:  # %bb.3: # %for.body
-; CHECK-NEXT:    j $BB6_5
-; CHECK-NEXT:    nop
+; CHECK-NEXT:    j $BB6_6
+; CHECK-NEXT:    move $2, $18
 ; CHECK-NEXT:  $BB6_4:
 ; CHECK-NEXT:    addiu $18, $zero, 0
 ; CHECK-NEXT:    addiu $17, $zero, 0
-; CHECK-NEXT:  $BB6_5: # %for.cond.cleanup
+; CHECK-NEXT:  # %bb.5: # %for.cond.cleanup
 ; CHECK-NEXT:    move $2, $18
+; CHECK-NEXT:  $BB6_6: # %for.cond.cleanup
 ; CHECK-NEXT:    move $3, $17
 ; CHECK-NEXT:    lw $16, 8($sp) # 4-byte Folded Reload
 ; CHECK-NEXT:    lw $17, 12($sp) # 4-byte Folded Reload

@@ -42,6 +42,8 @@ defm : BoolField<"disable-mips-df-forward-search", "true",
   "Disallow MIPS delay filler to search forward">;
 defm : BoolField<"disable-mips-df-succbb-search", "true",
   "Disallow MIPS delay filler to search successor basic blocks">;
+defm : BoolField<"disable-mips-df-likely", "false",
+  "Disallow the Allegrex to fill a delay slot from the target">;
 
 // MipsISelLowering.cpp
 defm : BoolField<"mips-tail-calls", "false",

@@ -131,13 +131,12 @@ define i32 @branches(i32 %a, i32 %b) {
 ; CHECK-LABEL: branches:
 ; CHECK:       # %bb.0:
 ; CHECK-NEXT:    slt $1, $4, $5
-; CHECK-NEXT:    beqz $1, $BB5_2
-; CHECK-NEXT:    nop
+; CHECK-NEXT:    beqzl $1, $BB5_2
+; CHECK-NEXT:    move $2, $4
 ; CHECK-NEXT:  # %bb.1: # %x
 ; CHECK-NEXT:    j other
 ; CHECK-NEXT:    move $4, $5
 ; CHECK-NEXT:  $BB5_2: # %y
-; CHECK-NEXT:    move $2, $4
 ; CHECK-NEXT:    move $4, $5
 ; CHECK-NEXT:    j two
 ; CHECK-NEXT:    move $5, $2
