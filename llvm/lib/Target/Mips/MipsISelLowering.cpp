@@ -465,7 +465,7 @@ MipsTargetLowering::MipsTargetLowering(const MipsTargetMachine &TM,
                        ISD::OR, ISD::ADD, ISD::SUB, ISD::AssertZext, ISD::SHL,
                        ISD::SIGN_EXTEND});
   if (Subtarget.isAllegrex())
-    setTargetDAGCombine(ISD::SETCC);
+    setTargetDAGCombine({ISD::SETCC, ISD::LOAD});
 
   // Sink shifts into their users' blocks to expose extract patterns.
   setHasExtractBitsInsn(Subtarget.hasExtractInsert());
@@ -1480,6 +1480,33 @@ static SDValue performSETCCCombine(SDNode *N, SelectionDAG &DAG,
   return DAG.getSetCC(DL, N->getValueType(0), Sub, N->getOperand(1), CC);
 }
 
+/// lbu and lhu clear the high bits, even if nothing asks for it here: say it, as
+/// another block may ask for it. This is done late, when the loads that should
+/// extend the sign are known.
+static SDValue performLOADCombine(SDNode *N, SelectionDAG &DAG,
+                                  TargetLowering::DAGCombinerInfo &DCI,
+                                  const MipsSubtarget &Subtarget) {
+  auto *Load = cast<LoadSDNode>(N);
+  if (!Subtarget.isAllegrex() || !DCI.isAfterLegalizeDAG() ||
+      Load->getExtensionType() != ISD::EXTLOAD || !Load->isUnindexed() ||
+      N->getValueType(0) != MVT::i32 ||
+      (Load->getMemoryVT() != MVT::i8 && Load->getMemoryVT() != MVT::i16))
+    return SDValue();
+  SDValue New = DAG.getExtLoad(ISD::ZEXTLOAD, SDLoc(N), MVT::i32,
+                               Load->getChain(), Load->getBasePtr(),
+                               Load->getMemoryVT(), Load->getMemOperand());
+  DCI.CombineTo(N, New, New.getValue(1));
+  // A comparison with two bounds may now lose its "and".
+  for (SDNode *Add : New->users())
+    if (Add->getOpcode() == ISD::ADD)
+      for (SDNode *And : Add->users())
+        if (And->getOpcode() == ISD::AND)
+          for (SDNode *User : And->users())
+            if (User->getOpcode() == ISD::SETCC)
+              DCI.AddToWorklist(User);
+  return SDValue(N, 0);
+}
+
 SDValue  MipsTargetLowering::PerformDAGCombine(SDNode *N, DAGCombinerInfo &DCI)
   const {
   SelectionDAG &DAG = DCI.DAG;
@@ -1511,6 +1538,8 @@ SDValue  MipsTargetLowering::PerformDAGCombine(SDNode *N, DAGCombinerInfo &DCI)
     return performSUBCombine(N, DAG, DCI, Subtarget);
   case ISD::SIGN_EXTEND:
     return performSignExtendCombine(N, DAG, DCI, Subtarget);
+  case ISD::LOAD:
+    return performLOADCombine(N, DAG, DCI, Subtarget);
   case ISD::SETCC:
     return performSETCCCombine(N, DAG, Subtarget);
   }
