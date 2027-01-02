@@ -45,9 +45,9 @@ define float @root(float %x) {
 ; CHECK-NEXT:    mtv $1, S000
 ; CHECK-NEXT:    vneg.s S000, S000
 ; CHECK-NEXT:    mfv $1, S000
-; CHECK-NEXT:    mtc1 $1, $f0
+; CHECK-NEXT:    mtc1 $1, $f1
 ; CHECK-NEXT:    jr $ra
-; CHECK-NEXT:    sqrt.s $f0, $f0
+; CHECK-NEXT:    sqrt.s $f0, $f1
   %y = fneg float %x
   %r = call float @llvm.sqrt.f32(float %y)
   ret float %r

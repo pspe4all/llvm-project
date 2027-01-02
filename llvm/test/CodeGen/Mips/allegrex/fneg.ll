@@ -15,8 +15,8 @@ define float @neg(float %x) nounwind {
 define void @neg_memory(ptr %p) nounwind {
 ; CHECK-LABEL: neg_memory:
 ; CHECK:       # %bb.0:
-; CHECK-NEXT:    lwc1 $f0, 0($4)
-; CHECK-NEXT:    neg.s $f0, $f0
+; CHECK-NEXT:    lwc1 $f1, 0($4)
+; CHECK-NEXT:    neg.s $f0, $f1
 ; CHECK-NEXT:    jr $ra
 ; CHECK-NEXT:    swc1 $f0, 0($4)
   %x = load float, ptr %p
