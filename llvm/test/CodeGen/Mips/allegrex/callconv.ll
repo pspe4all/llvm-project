@@ -74,9 +74,9 @@ define i64 @no_split(i32, i32, i32, i32, i32, i32, i32 %a, i64 %b, i32 %c) {
 define float @ninth(float, float, float, float, float, float, float, float %h, float %i) {
 ; CHECK-LABEL: ninth:
 ; CHECK:       # %bb.0:
-; CHECK-NEXT:    lwc1 $f0, 0($sp)
+; CHECK-NEXT:    lwc1 $f1, 0($sp)
 ; CHECK-NEXT:    jr $ra
-; CHECK-NEXT:    sub.s $f0, $f19, $f0
+; CHECK-NEXT:    sub.s $f0, $f19, $f1
   %r = fsub float %h, %i
   ret float %r
 }

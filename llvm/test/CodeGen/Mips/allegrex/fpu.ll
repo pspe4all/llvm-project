@@ -37,9 +37,9 @@ define i32 @select_int(float %a, float %b, i32 %x, i32 %y) {
 define float @convert(i32 %a) {
 ; CHECK-LABEL: convert:
 ; CHECK:       # %bb.0:
-; CHECK-NEXT:    mtc1 $4, $f0
+; CHECK-NEXT:    mtc1 $4, $f1
 ; CHECK-NEXT:    jr $ra
-; CHECK-NEXT:    cvt.s.w $f0, $f0
+; CHECK-NEXT:    cvt.s.w $f0, $f1
   %r = sitofp i32 %a to float
   ret float %r
 }
