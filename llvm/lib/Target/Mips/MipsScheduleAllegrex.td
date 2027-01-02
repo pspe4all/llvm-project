@@ -55,12 +55,11 @@ def AllegrexWriteDiv : SchedWriteRes<[AllegrexIssue, AllegrexMDU]> {
 def AllegrexWriteFPU : SchedWriteRes<[AllegrexIssue]> { let Latency = 5; }
 def AllegrexWriteFCmp : SchedWriteRes<[AllegrexIssue]>;
 // From the memory or from the processor to the FPU, the result is there after
-// three cycles, but nothing writes to the same register before five. The next
-// instruction often does, once the registers are chosen: four gives better code
-// than three.
-def AllegrexWriteToFPU : SchedWriteRes<[AllegrexIssue]> { let Latency = 4; }
+// three cycles, but nothing writes to the same register before five:
+// MipsRenameFPU takes another one.
+def AllegrexWriteToFPU : SchedWriteRes<[AllegrexIssue]> { let Latency = 3; }
 def AllegrexWriteLoadFPU : SchedWriteRes<[AllegrexIssue, AllegrexMem]> {
-  let Latency = 4;
+  let Latency = 3;
 }
 def AllegrexWriteFromFPU : SchedWriteRes<[AllegrexIssue]> { let Latency = 3; }
 def AllegrexWriteFDiv : SchedWriteRes<[AllegrexIssue, AllegrexFDiv]> {
